@@ -14,7 +14,8 @@
 
 | 知りたいこと | 見る文書 |
 | --- | --- |
-| 何を作るのか・どう振る舞うべきか | [docs/plan/spec/Spec.md](docs/plan/spec/Spec.md)（完成形の正本） |
+| 何がどう見えるか（デザイン担当） | [docs/plan/spec/Spec-design.md](docs/plan/spec/Spec-design.md)（見た目の正本）・モックアップ [docs/plan/spec/mockup/](docs/plan/spec/mockup/) |
+| どう作るか・どう振る舞うべきか（ソフトウェア担当） | [docs/plan/spec/Spec.md](docs/plan/spec/Spec.md)（作りの正本） |
 | 何が決まっていないか | [docs/plan/spec/Spec-open.md](docs/plan/spec/Spec-open.md) |
 | どう実装するか | [docs/plan/detailed/DetailedDesign.md](docs/plan/detailed/DetailedDesign.md) |
 | 実装の順番・進み具合 | [docs/plan/ImplementationPlan.md](docs/plan/ImplementationPlan.md) |

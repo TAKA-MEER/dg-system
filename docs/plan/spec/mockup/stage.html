@@ -1,0 +1,867 @@
+<title>dg 実演発表ビュー</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Chakra+Petch:wght@500;600;700&display=swap">
+<style>
+/* 実演発表ビューのモックアップ（デザイン仕様書 Spec-design.md §3。デザイン担当）。1920×1080 の舞台を窓に合わせて縮める。
+   暗い地だけで作る（プロジェクタで黒が締まる。dg.css に揃えた単一テーマ）。
+   面は横に並んだ 1 枚の舞台（th → hve → fk）で、カメラが横へ移るように替わる。 */
+:root {
+  --font: "BIZ UDPGothic", "BIZ UDゴシック", "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+  --num: "Chakra Petch", "BIZ UDGothic", ui-monospace, monospace;
+  --bg: #0b0e11;
+  --bg2: #10151a;
+  --panel: #151b21;
+  --line: #26303a;
+  --fg: #eef2f4;
+  --sub: #a9b4bc;
+  --muted: #66727c;
+  --active: #ffcc00;   /* 作業中: 安全色の黄 */
+  --done: #2fb36d;     /* 済み: 安全色の緑 */
+  --stop: #e8463a;     /* 止まっている: 安全色の赤 */
+  --robot: #4fc3f7;    /* ロボット・自律 */
+  --manual: #ff8a3d;   /* 手動（人の操作） */
+  --ease: cubic-bezier(.7, 0, .2, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: #000; color: var(--fg); font-family: var(--font); overflow: hidden;
+  -webkit-font-smoothing: antialiased; }
+
+/* 舞台（1920×1080 固定。JS で縮める） */
+#fit { position: fixed; inset: 0; display: grid; place-items: center; }
+#stage { width: 1920px; height: 1080px; position: relative; overflow: hidden; background: var(--bg);
+  transform-origin: center center; flex: none; }
+#bgfx { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* ── 上: いまの場面 ── */
+.head { position: absolute; left: 64px; right: 64px; top: 40px; height: 150px; display: flex; align-items: flex-end; gap: 40px; }
+.now { flex: 1; min-width: 0; }
+.now .eyebrow { font-family: var(--num); font-weight: 600; font-size: 22px; letter-spacing: .3em; color: var(--sub);
+  display: flex; align-items: center; gap: 14px; }
+.now .eyebrow .pulse { width: 14px; height: 14px; border-radius: 50%; background: var(--scene, var(--active));
+  box-shadow: 0 0 0 0 var(--scene, var(--active)); animation: ping 1.6s ease-out infinite; }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--scene, var(--active)) 70%, transparent); }
+  100% { box-shadow: 0 0 0 22px transparent; } }
+.title { font-size: 88px; font-weight: 700; line-height: 1.12; letter-spacing: .02em; white-space: nowrap; color: var(--scene, var(--active));
+  height: 1.12em; overflow: hidden; position: relative; }
+.title .ch { display: inline-block; animation: chIn .55s var(--ease) both; }
+.title .old { position: absolute; left: 0; top: 0; }
+.title .old .ch { animation: chOut .35s var(--ease) both; }
+@keyframes chIn { from { transform: translateY(105%) rotateX(-60deg); filter: blur(6px); opacity: 0; } }
+@keyframes chOut { to { transform: translateY(-105%); filter: blur(6px); opacity: 0; } }
+.detail { font-size: 30px; color: var(--sub); margin-top: 6px; height: 1.4em; transition: opacity .4s; }
+.clock { text-align: right; font-family: var(--num); }
+.clock b { display: block; font-size: 56px; font-weight: 600; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.clock span { font-size: 18px; color: var(--muted); letter-spacing: .2em; }
+
+/* ── 面の並び（レール） ── */
+.rail { position: absolute; left: 64px; right: 64px; top: 210px; height: 44px; display: flex; align-items: center; }
+.rail .line { position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: var(--line); }
+.rail .glow { position: absolute; top: 50%; height: 2px; width: calc(100% / 3); left: 0; margin-top: -1px;
+  background: linear-gradient(90deg, transparent, var(--robot), transparent); transition: left 1.3s var(--ease); }
+.rail .stop { flex: 1; position: relative; display: flex; justify-content: center; }
+.rail .stop span { background: var(--bg); padding: 0 22px; font-family: var(--num); font-size: 22px; letter-spacing: .25em;
+  color: var(--muted); transition: color .6s, transform .6s; }
+.rail .stop span em { font-family: var(--font); font-style: normal; letter-spacing: .05em; margin-left: 12px; font-size: 20px; }
+.rail .stop.on span { color: var(--fg); transform: scale(1.12); }
+
+/* ── 面（横に並んだ舞台） ── */
+.view { position: absolute; left: 0; right: 0; top: 270px; height: 590px; perspective: 1800px; }
+.cam { position: absolute; inset: 0; transform-style: preserve-3d; }
+.track { position: absolute; top: 0; bottom: 0; left: 0; width: 300%; display: flex; transition: transform 1.3s var(--ease); }
+.face { width: calc(100% / 3); height: 100%; padding: 0 64px; position: relative; }
+
+/* th の面 */
+.th { display: grid; grid-template-columns: 560px 1fr; gap: 40px; }
+.mode { position: relative; border-radius: 28px; padding: 40px 40px 36px; overflow: hidden;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--modec) 22%, var(--panel)), var(--panel) 60%);
+  border: 2px solid color-mix(in srgb, var(--modec) 55%, transparent); --modec: var(--robot);
+  display: flex; flex-direction: column; transition: border-color .8s, background .8s; }
+.mode.manual { --modec: var(--manual); }
+.mode .k { font-family: var(--num); font-size: 20px; letter-spacing: .3em; color: var(--sub); }
+.mode .big { font-size: 104px; font-weight: 700; line-height: 1.05; margin-top: 14px; color: var(--modec); white-space: nowrap; }
+.mode .sub { font-size: 28px; color: var(--sub); margin-top: 10px; min-height: 1.4em; }
+.mode .icon { position: absolute; right: -40px; top: -40px; width: 300px; height: 300px; opacity: .55; }
+.mode.swap { animation: modeSwap 1s var(--ease); }
+@keyframes modeSwap { 0% { transform: scale(1); } 30% { transform: scale(.94); filter: brightness(2.2); } 100% { transform: scale(1); } }
+.dest { margin-top: auto; border-top: 1px solid color-mix(in srgb, var(--modec) 35%, transparent); padding-top: 26px;
+  transition: opacity .6s, transform .6s var(--ease); }
+.mode.manual .dest { opacity: 0; transform: translateY(30px); }
+.dest .k { display: block; }
+.dest .where { font-size: 64px; font-weight: 700; margin-top: 6px; display: flex; align-items: baseline; gap: 20px; }
+.dest .where small { font-family: var(--num); font-size: 26px; color: var(--sub); font-weight: 500; }
+.dest .bar { height: 10px; border-radius: 5px; background: rgba(255,255,255,.08); margin-top: 18px; overflow: hidden; }
+.dest .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--robot), #b5ecff);
+  box-shadow: 0 0 18px var(--robot); transition: width .3s linear; }
+.manualnote { position: absolute; left: 40px; right: 40px; bottom: 36px; font-size: 30px; color: var(--sub);
+  opacity: 0; transform: translateY(20px); transition: opacity .6s .2s, transform .6s .2s var(--ease); }
+.mode.manual .manualnote { opacity: 1; transform: none; }
+.map { position: relative; border-radius: 28px; overflow: hidden; background: #0d1216; border: 1px solid var(--line); }
+.map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map .legend { position: absolute; right: 24px; top: 20px; display: flex; gap: 26px; font-size: 20px; color: var(--sub);
+  background: rgba(11,14,17,.7); padding: 8px 16px; border-radius: 10px; }
+.legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+
+/* hve の面 */
+.hve { display: grid; grid-template-columns: 1fr 600px; gap: 40px; }
+.feed { position: relative; border-radius: 28px; overflow: hidden; background: #000; border: 1px solid var(--line); }
+.feed canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.feed .osd { position: absolute; left: 26px; top: 22px; display: flex; gap: 14px; font-family: var(--num); font-size: 20px; letter-spacing: .15em; }
+.feed .osd span { background: rgba(0,0,0,.55); padding: 4px 12px; border-radius: 6px; }
+.feed .osd .rec::before { content: ""; display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--stop);
+  margin-right: 10px; animation: rec 1s steps(2) infinite; }
+@keyframes rec { 50% { opacity: 0; } }
+.feed .who { position: absolute; left: 26px; bottom: 22px; font-size: 28px; background: rgba(0,0,0,.6); padding: 8px 18px;
+  border-radius: 10px; border-left: 6px solid var(--whoc, var(--robot)); transition: border-color .6s; }
+.rig { display: grid; grid-template-rows: 1fr auto; gap: 18px; min-height: 0; }
+.model { position: relative; border-radius: 28px; overflow: hidden; background: radial-gradient(120% 90% at 50% 30%, #18222b, #0c1115 70%);
+  border: 1px solid var(--line); }
+.model canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+.model .k { position: absolute; left: 24px; top: 18px; font-family: var(--num); font-size: 18px; letter-spacing: .3em; color: var(--sub); }
+.model .warn { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 24px; color: var(--active); opacity: 0; transition: opacity .5s; }
+.model.unknown .warn { opacity: 1; animation: rec 1.2s steps(2) infinite; }
+.nums { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 14px; }
+.num { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px; }
+.num .k { font-size: 18px; color: var(--sub); display: flex; justify-content: space-between; }
+.num .k b { font-family: var(--num); font-weight: 600; color: var(--robot); font-size: 18px; transition: opacity .3s; }
+.num .v { font-family: var(--num); font-weight: 700; font-size: 50px; line-height: 1.1; margin-top: 4px; display: flex; align-items: baseline; }
+.num .v small { font-size: 20px; color: var(--sub); margin-left: 6px; font-weight: 500; }
+
+/* 転がる数字 */
+.odo { display: inline-flex; height: 1.1em; overflow: hidden; font-variant-numeric: tabular-nums; }
+.odo .d { display: inline-block; width: .62em; text-align: center; position: relative; }
+.odo .d > span { display: flex; flex-direction: column; transition: transform .7s var(--ease); }
+.odo .d > span > i { font-style: normal; height: 1.1em; line-height: 1.1em; }
+.odo .sym { display: inline-block; width: .5em; text-align: center; }
+
+/* fk の面（後で決める） */
+.fk { display: grid; place-items: center; }
+.fk .tbd { text-align: center; border: 2px dashed var(--line); border-radius: 28px; padding: 60px 120px; }
+.fk .tbd b { display: block; font-size: 64px; color: var(--sub); }
+.fk .tbd span { display: block; font-size: 26px; color: var(--muted); margin-top: 14px; }
+.fk .chips { display: flex; gap: 16px; justify-content: center; margin-top: 34px; }
+.fk .chip { font-size: 26px; padding: 10px 22px; border-radius: 999px; border: 1px solid var(--line); color: var(--sub); }
+.fk .chip.done { border-color: var(--done); color: var(--done); }
+.fk .chip.active { border-color: var(--active); color: var(--active); animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 24px color-mix(in srgb, var(--active) 50%, transparent); } }
+
+/* ── 下: ロボットだとここが良い ── */
+.merit { position: absolute; left: 64px; right: 64px; top: 884px; height: 120px; display: grid;
+  grid-template-columns: 220px 1fr 80px 1fr; align-items: center; gap: 0 28px; border-radius: 22px;
+  background: linear-gradient(90deg, rgba(79,195,247,.10), rgba(79,195,247,.02)); border: 1px solid rgba(79,195,247,.25); padding: 0 34px; overflow: hidden; }
+.merit .tag { font-family: var(--num); font-size: 18px; letter-spacing: .25em; color: var(--robot); line-height: 1.5; }
+.merit .tag b { display: block; font-family: var(--font); font-size: 26px; letter-spacing: .05em; color: var(--fg); }
+.merit .tag .kari { display: inline-block; margin-top: 4px; font-family: var(--font); letter-spacing: 0; font-size: 16px; color: #111; background: var(--active); padding: 0 8px; border-radius: 4px; }
+.merit .old, .merit .new { font-size: 32px; line-height: 1.3; }
+.merit .old { color: var(--muted); }
+.merit .old small, .merit .new small { display: block; font-family: var(--num); font-size: 16px; letter-spacing: .3em; margin-bottom: 4px; }
+.merit .new { color: var(--fg); font-weight: 700; }
+.merit .new small { color: var(--robot); font-weight: 600; }
+.merit .arrow { height: 40px; position: relative; overflow: hidden; }
+.merit .arrow::before { content: ""; position: absolute; left: 0; right: 10px; top: 50%; height: 3px; margin-top: -1.5px;
+  background: linear-gradient(90deg, transparent, var(--robot)); }
+.merit .arrow::after { content: ""; position: absolute; right: 0; top: 50%; width: 18px; height: 18px; margin-top: -9px;
+  border-top: 3px solid var(--robot); border-right: 3px solid var(--robot); transform: rotate(45deg); }
+.merit .arrow i { position: absolute; top: 50%; width: 30px; height: 6px; margin-top: -3px; border-radius: 3px; background: #c9f0ff;
+  box-shadow: 0 0 14px var(--robot); animation: zip 1.4s ease-in infinite; }
+@keyframes zip { from { left: -30px; opacity: 0; } 30% { opacity: 1; } to { left: 80px; opacity: 0; } }
+.merit .timer { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--robot); width: 0; }
+.merit .swapin { animation: mIn .7s var(--ease) both; }
+.merit .new.swapin { animation-delay: .15s; }
+@keyframes mIn { from { transform: translateY(60px); opacity: 0; } }
+
+/* ── 字幕 ── */
+.caption { position: absolute; left: 64px; right: 64px; bottom: 26px; height: 40px; display: flex; align-items: center; gap: 22px;
+  font-size: 26px; overflow: hidden; }
+.caption time { font-family: var(--num); color: var(--muted); font-size: 22px; font-variant-numeric: tabular-nums; }
+.caption .t { animation: capIn .6s var(--ease) both; white-space: nowrap; }
+@keyframes capIn { from { transform: translateX(80px); opacity: 0; clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.caption .src { margin-left: auto; display: flex; gap: 16px; font-family: var(--num); font-size: 17px; letter-spacing: .15em; color: var(--muted); }
+.caption .src span::before { content: "●"; margin-right: 6px; color: var(--done); }
+
+/* ── 非常停止（どの面にいても最優先） ── */
+.estop { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; z-index: 5; }
+.estop::before { content: ""; position: absolute; inset: 0; border: 18px solid var(--stop); animation: rec .8s steps(2) infinite; }
+.estop::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(-45deg, rgba(232,70,58,.10) 0 40px, transparent 40px 80px);
+  animation: slide 2s linear infinite; }
+@keyframes slide { to { background-position: 113px 0; } }
+#stage.stopped .estop { opacity: 1; }
+#stage.stopped { --scene: var(--stop); }
+
+/* ── モックアップだけの操作（本番には無い） ── */
+.mock { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 10;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100vw - 24px);
+  background: rgba(20,26,32,.92); border: 1px solid #33404c; border-radius: 10px; padding: 8px 10px; font-size: 13px; color: #c3ccd3;
+  opacity: .35; transition: opacity .3s; }
+.mock:hover, .mock:focus-within { opacity: 1; }
+.mock b { color: #ffcc00; font-weight: 700; margin-right: 4px; }
+.mock button { font: inherit; color: #eef2f4; background: #26303a; border: 1px solid #3a4651; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.mock button[aria-pressed="true"] { background: #4fc3f7; color: #06202c; border-color: #4fc3f7; }
+.mock button:focus-visible { outline: 2px solid #ffcc00; outline-offset: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .2s !important; }
+}
+</style>
+
+<div id="fit">
+<div id="stage">
+  <canvas id="bgfx"></canvas>
+
+  <header class="head">
+    <div class="now">
+      <div class="eyebrow"><span class="pulse"></span>NOW ／ いま</div>
+      <div class="title" id="title"></div>
+      <div class="detail" id="detail"></div>
+    </div>
+    <div class="clock"><b id="clock">--:--:--</b><span>ROBOT LIVE</span></div>
+  </header>
+
+  <nav class="rail" aria-label="面の並び">
+    <div class="line"></div><div class="glow" id="glow"></div>
+    <div class="stop" data-i="0"><span>01 TH<em>走行</em></span></div>
+    <div class="stop" data-i="1"><span>02 HVE<em>昇降・カメラ</em></span></div>
+    <div class="stop" data-i="2"><span>03 FK<em>測定</em></span></div>
+  </nav>
+
+  <main class="view"><div class="cam" id="cam"><div class="track" id="track">
+
+    <!-- th 走行の面 -->
+    <section class="face th">
+      <div class="mode" id="mode">
+        <svg class="icon" id="modeIcon" viewBox="0 0 300 300" aria-hidden="true"></svg>
+        <span class="k">DRIVE MODE ／ 走り方</span>
+        <div class="big" id="modeBig">自律走行</div>
+        <div class="sub" id="modeSub">ロボットが自分で走っています</div>
+        <div class="dest">
+          <span class="k">DESTINATION ／ 目的地</span>
+          <div class="where"><span id="destName">盤 2</span><small>残り <span class="odo" id="destDist"></span> m</small></div>
+          <div class="bar"><i id="destBar"></i></div>
+        </div>
+        <div class="manualnote">人がコントローラで操作しています。<br>地図の上の位置はロボットが自分で割り出しています。</div>
+      </div>
+      <div class="map">
+        <canvas id="map"></canvas>
+        <div class="legend">
+          <span><i style="background:var(--robot)"></i>ロボット</span>
+          <span><i style="background:var(--active)"></i>目的地</span>
+          <span><i style="background:#56636e"></i>配電盤</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- hve 昇降・カメラの面 -->
+    <section class="face hve">
+      <div class="feed">
+        <canvas id="feed"></canvas>
+        <div class="osd"><span class="rec">LIVE</span><span>CAMERA</span><span id="feedTime">00:00:00</span></div>
+        <div class="who" id="who">画像認識が自動で動かしています</div>
+      </div>
+      <div class="rig">
+        <div class="model" id="model">
+          <span class="k">LIFT ＆ CAMERA</span>
+          <div class="warn">カメラの向きを確かめています</div>
+        </div>
+        <div class="nums">
+          <div class="num"><div class="k">昇降機の高さ<b id="liftDir"></b></div><div class="v"><span class="odo" id="vH"></span><small>mm</small></div></div>
+          <div class="num"><div class="k">左右の向き</div><div class="v"><span class="odo" id="vY"></span><small>°</small></div></div>
+          <div class="num"><div class="k">上下の向き</div><div class="v"><span class="odo" id="vP"></span><small>°</small></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- fk 測定の面（後で決める） -->
+    <section class="face fk">
+      <div>
+        <div class="tbd"><b>測定の面</b><span>見せ方は後で決めます（デザイン仕様書 §3.7）</span></div>
+        <div class="chips"><span class="chip done">盤 1 測定済み</span><span class="chip active">盤 2 測定中</span><span class="chip">盤 4</span><span class="chip">盤 5</span></div>
+      </div>
+    </section>
+
+  </div></div></main>
+
+  <section class="merit" id="merit" aria-live="polite">
+    <div class="tag">ROBOT ADVANTAGE<b>ここが変わる</b><span class="kari">仮の文 DG-O13</span></div>
+    <div class="old" id="mOld"></div>
+    <div class="arrow"><i></i></div>
+    <div class="new" id="mNew"></div>
+    <i class="timer" id="mTimer"></i>
+  </section>
+
+  <footer class="caption" id="caption">
+    <time id="capTime"></time><span class="t" id="capText"></span>
+    <div class="src"><span>TH</span><span>HVE</span><span>FK</span><span>SS</span></div>
+  </footer>
+
+  <div class="estop"></div>
+</div>
+</div>
+
+<div class="mock" role="group" aria-label="モックアップの操作">
+  <b>モックアップ</b>
+  <button id="bAuto" aria-pressed="true">自動デモ</button>
+  <button data-v="0">th</button><button data-v="1">hve</button><button data-v="2">fk</button>
+  <button id="bMode">手動⇄自律</button>
+  <button id="bStop">非常停止</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ───────── 舞台を窓に合わせる ───────── */
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  $("stage").style.transform = `scale(${s})`;
+}
+addEventListener("resize", fit); fit();
+
+/* ───────── いまの様子（モックアップでは筋書きが書き換える） ───────── */
+const S = {
+  view: 0, auto: true, estop: false,
+  dest: null, destLabel: "",
+  lift: 0, liftTarget: 0, yaw: 0, yawTarget: 0, pitch: 0, pitchTarget: 0, yawKnown: true,
+  owner: "auto",
+};
+
+/* ───────── 転がる数字 ───────── */
+function makeOdo(el, digits, opts = {}) {
+  el.innerHTML = "";
+  const cells = [];
+  if (opts.sign) { const s = document.createElement("span"); s.className = "sym"; el.appendChild(s); cells.sign = s; }
+  for (let i = 0; i < digits; i++) {
+    if (opts.dot === i) { const d = document.createElement("span"); d.className = "sym"; d.textContent = "."; el.appendChild(d); }
+    const d = document.createElement("span"); d.className = "d";
+    const strip = document.createElement("span");
+    for (let n = 0; n <= 9; n++) { const c = document.createElement("i"); c.textContent = n; strip.appendChild(c); }
+    d.appendChild(strip); el.appendChild(d); cells.push(strip);
+  }
+  let last = null;
+  return (v) => {
+    const scale = opts.dot != null ? Math.pow(10, digits - opts.dot) : 1;
+    const n = Math.round(Math.abs(v) * scale);
+    if (n === last && !cells.sign) return;
+    last = n;
+    const str = String(n).padStart(digits, "0").slice(-digits);
+    cells.forEach((strip, i) => {
+      const lead = opts.dot == null && i < digits - 1 && str.slice(0, i + 1).split("").every((c) => c === "0");
+      strip.style.transform = `translateY(${-Number(str[i]) * 1.1}em)`;
+      strip.parentElement.style.opacity = lead ? 0.18 : 1;
+    });
+    if (cells.sign) cells.sign.textContent = v < -0.5 ? "−" : v > 0.5 ? "+" : "";
+  };
+}
+const odoDist = makeOdo($("destDist"), 3, { dot: 2 });
+const odoH = makeOdo($("vH"), 4);
+const odoY = makeOdo($("vY"), 3, { sign: true });
+const odoP = makeOdo($("vP"), 2, { sign: true });
+
+/* ───────── 場面の題（文字ごとに入れ替える） ───────── */
+let curTitle = "";
+function setScene(title, detail) {
+  if (title === curTitle) return;
+  curTitle = title;
+  const el = $("title");
+  const old = el.querySelector(".new");
+  el.innerHTML = "";
+  if (old) { old.className = "old"; el.appendChild(old); setTimeout(() => old.remove(), 400); }
+  const wrap = document.createElement("span"); wrap.className = "new";
+  [...title].forEach((c, i) => {
+    const s = document.createElement("span"); s.className = "ch"; s.textContent = c === " " ? " " : c;
+    s.style.animationDelay = (0.18 + i * 0.035) + "s"; wrap.appendChild(s);
+  });
+  el.appendChild(wrap);
+  const d = $("detail"); d.style.opacity = 0;
+  setTimeout(() => { d.textContent = detail; d.style.opacity = 1; }, 380);
+  caption(title);
+}
+
+/* ───────── 字幕 ───────── */
+function caption(text) {
+  const t = new Date();
+  $("capTime").textContent = t.toTimeString().slice(0, 8);
+  const old = $("capText"); const n = old.cloneNode(); n.textContent = text; old.replaceWith(n);
+}
+
+/* ───────── 面の移動（カメラが横へ移るように） ───────── */
+let viewShown = -1;
+function showView(i) {
+  if (i === viewShown) return;
+  const first = viewShown < 0;
+  viewShown = i;
+  $("track").style.transform = `translateX(${-i * 100 / 3}%)`;
+  $("glow").style.left = `calc(${i} * 100% / 3)`;
+  document.querySelectorAll(".rail .stop").forEach((s) => s.classList.toggle("on", Number(s.dataset.i) === i));
+  if (!first && !reduce) {
+    $("cam").animate([
+      { transform: "translateZ(0) rotateY(0deg)" },
+      { transform: "translateZ(-260px) rotateY(0deg)", offset: .45 },
+      { transform: "translateZ(0) rotateY(0deg)" },
+    ], { duration: 1300, easing: "cubic-bezier(.7,0,.2,1)" });
+  }
+  document.querySelectorAll(".mock [data-v]").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.v) === i));
+  showMerit(true);
+}
+
+/* ───────── ロボットだとここが良い（仮の文。DG-O13） ───────── */
+const MERITS = {
+  thAuto: [
+    ["人が機材を押して盤の前まで運ぶ", "地図を覚えて、盤の前まで自分で走る"],
+    ["盤の位置を図面と見比べて探す", "見つけた盤の配置から、次に行く盤を自分で選ぶ"],
+    ["周りに人が付き添って誘導する", "人や物をセンサで見て、近づけば自分で止まる"],
+  ],
+  thManual: [
+    ["機材の向きを何度も手で直す", "コントローラ 1 つで、その場で向きを変えられる"],
+    ["いまどこにいるかを人が確かめる", "地図の上の自分の位置を、ロボットが割り出し続ける"],
+  ],
+  hve: [
+    ["脚立に上って盤の上をのぞき込む", "カメラを持ち上げ、床にいたまま盤の上を見る"],
+    ["高い所で作業し、落ちる危険がある", "人は高い所に上がらない"],
+    ["見えにくい奥は身を乗り出して確かめる", "カメラを左右・上下に向け、奥まで映す"],
+  ],
+  fk: [
+    ["測定器を人が高い所で押し当てる", "盤の天面へ、腕が垂直に押し当てる"],
+  ],
+};
+let meritKey = "", meritIdx = 0, meritAt = 0;
+const MERIT_MS = 7000;
+function meritGroup() {
+  if (S.view === 1) return "hve";
+  if (S.view === 2) return "fk";
+  return S.auto ? "thAuto" : "thManual";
+}
+function showMerit(force) {
+  const key = meritGroup();
+  const list = MERITS[key];
+  if (key !== meritKey) { meritKey = key; meritIdx = 0; }
+  else if (!force) meritIdx = (meritIdx + 1) % list.length;
+  else return;
+  const [o, n] = list[meritIdx];
+  const mo = $("mOld"), mn = $("mNew");
+  mo.innerHTML = `<small>これまで</small>${o}`; mn.innerHTML = `<small>ロボット</small>${n}`;
+  for (const e of [mo, mn]) { e.classList.remove("swapin"); void e.offsetWidth; e.classList.add("swapin"); }
+  meritAt = performance.now();
+}
+
+/* ───────── 背景（常に動いている） ───────── */
+const bg = $("bgfx"), bgc = bg.getContext("2d");
+bg.width = 1920; bg.height = 1080;
+const dots = Array.from({ length: 70 }, () => ({ x: Math.random() * 1920, y: Math.random() * 1080, v: 8 + Math.random() * 22, r: Math.random() * 1.6 + .4 }));
+function drawBg(t, dt) {
+  bgc.fillStyle = "#0b0e11"; bgc.fillRect(0, 0, 1920, 1080);
+  const g = bgc.createRadialGradient(1500, 120, 0, 1500, 120, 1100);
+  const hue = S.estop ? "232,70,58" : S.view === 1 ? "79,195,247" : S.auto ? "79,195,247" : "255,138,61";
+  g.addColorStop(0, `rgba(${hue},.10)`); g.addColorStop(1, "rgba(0,0,0,0)");
+  bgc.fillStyle = g; bgc.fillRect(0, 0, 1920, 1080);
+  bgc.strokeStyle = "rgba(255,255,255,.028)"; bgc.lineWidth = 1;
+  const off = (t / 60) % 60;
+  for (let x = -60 + off; x < 1920; x += 60) { bgc.beginPath(); bgc.moveTo(x, 0); bgc.lineTo(x, 1080); bgc.stroke(); }
+  for (let y = -60 + off; y < 1080; y += 60) { bgc.beginPath(); bgc.moveTo(0, y); bgc.lineTo(1920, y); bgc.stroke(); }
+  bgc.fillStyle = `rgba(${hue},.35)`;
+  for (const d of dots) {
+    d.x += d.v * dt; if (d.x > 1930) { d.x = -10; d.y = Math.random() * 1080; }
+    bgc.beginPath(); bgc.arc(d.x, d.y, d.r, 0, 7); bgc.fill();
+  }
+  // 走査線
+  const sy = (t / 9) % 1300 - 100;
+  const sg = bgc.createLinearGradient(0, sy - 80, 0, sy);
+  sg.addColorStop(0, "rgba(79,195,247,0)"); sg.addColorStop(1, "rgba(79,195,247,.05)");
+  bgc.fillStyle = sg; bgc.fillRect(0, sy - 80, 1920, 80);
+}
+
+/* ───────── 地図（会場の偽の地図。メートル） ───────── */
+const MAP_W = 16, MAP_H = 9;
+const PANELS = [
+  { id: "盤 1", x: 4.2, y: 6.6 }, { id: "盤 2", x: 5.6, y: 6.6 }, { id: "盤 3", x: 7.0, y: 6.6 },
+  { id: "盤 4", x: 10.4, y: 6.6 }, { id: "盤 5", x: 11.8, y: 6.6 }, { id: "盤 6", x: 13.2, y: 6.6 },
+  { id: "盤 7", x: 9.0, y: 2.0 }, { id: "盤 8", x: 10.4, y: 2.0 },
+];
+const HOME = { x: 1.6, y: 2.0, id: "待機場所" };
+const mapCv = $("map"), mctx = mapCv.getContext("2d");
+let mapImg = null, mapScale = 1, mapOx = 0, mapOy = 0;
+function buildMap() {
+  const r = mapCv.parentElement.getBoundingClientRect();
+  const w = mapCv.parentElement.clientWidth, h = mapCv.parentElement.clientHeight;
+  mapCv.width = w; mapCv.height = h;
+  mapScale = Math.min((w - 60) / MAP_W, (h - 60) / MAP_H);
+  mapOx = (w - MAP_W * mapScale) / 2; mapOy = (h - MAP_H * mapScale) / 2;
+  const off = document.createElement("canvas"); off.width = w; off.height = h;
+  const c = off.getContext("2d");
+  // 未知（濃い）→ 空き（会場の床）
+  c.fillStyle = "#0d1216"; c.fillRect(0, 0, w, h);
+  c.fillStyle = "#1a242c";
+  c.beginPath();
+  const P = (x, y) => [mapOx + x * mapScale, mapOy + (MAP_H - y) * mapScale];
+  const poly = [[.4, .4], [15.6, .4], [15.6, 8.6], [8.4, 8.6], [8.4, 7.9], [.4, 7.9]];
+  poly.forEach(([x, y], i) => { const [px, py] = P(x, y); i ? c.lineTo(px, py) : c.moveTo(px, py); });
+  c.closePath(); c.fill();
+  // 床のグリッド（1 m）
+  c.save(); c.clip();
+  c.strokeStyle = "rgba(255,255,255,.04)";
+  for (let x = 0; x <= MAP_W; x++) { const [a, b] = P(x, 0), [, d] = P(x, MAP_H); c.beginPath(); c.moveTo(a, b); c.lineTo(a, d); c.stroke(); }
+  for (let y = 0; y <= MAP_H; y++) { const [a, b] = P(0, y), [e] = P(MAP_W, y); c.beginPath(); c.moveTo(a, b); c.lineTo(e, b); c.stroke(); }
+  c.restore();
+  // 壁（点の連なりで LiDAR っぽく）
+  c.fillStyle = "#c9d3da";
+  const edges = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]);
+  for (const [[x1, y1], [x2, y2]] of edges) {
+    const L = Math.hypot(x2 - x1, y2 - y1);
+    for (let s = 0; s < L; s += .06) {
+      const [px, py] = P(x1 + (x2 - x1) * s / L, y1 + (y2 - y1) * s / L);
+      c.fillRect(px - 1.3 + (Math.random() - .5) * 1.5, py - 1.3 + (Math.random() - .5) * 1.5, 2.6, 2.6);
+    }
+  }
+  // 柱
+  for (const [x, y] of [[6, 4.2], [12, 4.2]]) { const [px, py] = P(x - .25, y + .25); c.fillStyle = "#c9d3da"; c.fillRect(px, py, .5 * mapScale, .5 * mapScale); }
+  mapImg = off;
+}
+const P = (x, y) => [mapOx + x * mapScale, mapOy + (MAP_H - y) * mapScale];
+
+/* 走る道（筋書き） */
+const ROUTES = {
+  "盤 2": [[1.6, 2.0], [3.0, 2.0], [4.0, 3.2], [4.6, 4.6], [5.6, 5.3]],
+  "盤 5": [[5.6, 5.3], [7.6, 4.6], [9.0, 4.0], [10.8, 4.6], [11.8, 5.3]],
+  "待機場所": [[11.8, 5.3], [10.4, 3.6], [7.2, 3.2], [4.0, 2.4], [1.6, 2.0]],
+  manual: [[1.6, 2.0], [2.6, 3.0], [3.4, 4.6], [2.6, 5.8], [1.6, 5.0], [1.4, 3.4], [1.6, 2.0]],
+};
+const robot = { x: 1.6, y: 2.0, yaw: 0, route: null, seg: 0, segT: 0, total: 0, done: 0, trail: [] };
+function startRoute(name, cb) {
+  const pts = ROUTES[name]; robot.route = pts; robot.seg = 0; robot.done = 0; robot.onArrive = cb;
+  robot.total = pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+  robot.x = pts[0][0]; robot.y = pts[0][1];
+}
+function stepRobot(dt) {
+  if (!robot.route || S.estop) return;
+  const v = S.auto ? 0.9 : 0.7;
+  let move = v * dt;
+  while (move > 0 && robot.route) {
+    const a = robot.route[robot.seg], b = robot.route[robot.seg + 1];
+    if (!b) { const cb = robot.onArrive; robot.route = null; cb && cb(); break; }
+    const rem = Math.hypot(b[0] - robot.x, b[1] - robot.y);
+    const tyaw = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    let dy = tyaw - robot.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+    robot.yaw += dy * Math.min(1, dt * 4);
+    if (move >= rem) { robot.x = b[0]; robot.y = b[1]; robot.seg++; move -= rem; robot.done += rem; }
+    else { robot.x += (b[0] - robot.x) / rem * move; robot.y += (b[1] - robot.y) / rem * move; robot.done += move; move = 0; }
+  }
+}
+function remaining() {
+  if (!robot.route) return 0;
+  let d = 0, px = robot.x, py = robot.y;
+  for (let i = robot.seg + 1; i < robot.route.length; i++) { const [x, y] = robot.route[i]; d += Math.hypot(x - px, y - py); px = x; py = y; }
+  return d;
+}
+function drawMap(t) {
+  if (!mapImg) return;
+  const c = mctx; c.drawImage(mapImg, 0, 0);
+  // 盤
+  for (const p of PANELS) {
+    const [px, py] = P(p.x - .35, p.y + .43); const isDest = S.auto && S.destLabel === p.id;
+    c.fillStyle = isDest ? "rgba(255,204,0,.22)" : "#2a343d"; c.strokeStyle = isDest ? "#ffcc00" : "#56636e"; c.lineWidth = 2;
+    c.fillRect(px, py, .7 * mapScale, .86 * mapScale); c.strokeRect(px, py, .7 * mapScale, .86 * mapScale);
+    c.fillStyle = isDest ? "#ffcc00" : "#8a97a1"; c.font = "600 18px 'BIZ UDPGothic', sans-serif"; c.textAlign = "center";
+    c.fillText(p.id, px + .35 * mapScale, py - 8);
+  }
+  // 待機場所
+  { const [hx, hy] = P(HOME.x, HOME.y); c.strokeStyle = "rgba(169,180,188,.5)"; c.setLineDash([6, 6]); c.lineWidth = 2;
+    c.beginPath(); c.arc(hx, hy, .45 * mapScale, 0, 7); c.stroke(); c.setLineDash([]);
+    c.fillStyle = "#8a97a1"; c.font = "16px 'BIZ UDPGothic', sans-serif"; c.textAlign = "center"; c.fillText("待機場所", hx, hy + .45 * mapScale + 22); }
+  // 目的地への線と印
+  if (S.auto && robot.route) {
+    c.strokeStyle = "rgba(255,204,0,.75)"; c.lineWidth = 4; c.setLineDash([14, 12]); c.lineDashOffset = -t / 30;
+    c.beginPath(); c.moveTo(...P(robot.x, robot.y));
+    for (let i = robot.seg + 1; i < robot.route.length; i++) c.lineTo(...P(...robot.route[i]));
+    c.stroke(); c.setLineDash([]);
+    const g = robot.route[robot.route.length - 1]; const [gx, gy] = P(...g);
+    const ph = (t / 1400) % 1;
+    for (const k of [0, .5]) { const q = (ph + k) % 1; c.strokeStyle = `rgba(255,204,0,${1 - q})`; c.lineWidth = 3;
+      c.beginPath(); c.arc(gx, gy, 10 + q * 46, 0, 7); c.stroke(); }
+    c.fillStyle = "#ffcc00"; c.beginPath(); c.arc(gx, gy, 9, 0, 7); c.fill();
+  }
+  // 走った跡
+  for (let i = 1; i < robot.trail.length; i++) {
+    const a = robot.trail[i - 1], b = robot.trail[i];
+    c.strokeStyle = `rgba(${S.auto ? "79,195,247" : "255,138,61"},${i / robot.trail.length * .6})`; c.lineWidth = 6; c.lineCap = "round";
+    c.beginPath(); c.moveTo(...P(a[0], a[1])); c.lineTo(...P(b[0], b[1])); c.stroke();
+  }
+  // ロボット
+  const [rx, ry] = P(robot.x, robot.y); const col = S.auto ? "#4fc3f7" : "#ff8a3d";
+  const ph = (t / 1100) % 1;
+  c.strokeStyle = col; c.globalAlpha = 1 - ph; c.lineWidth = 3; c.beginPath(); c.arc(rx, ry, 18 + ph * 50, 0, 7); c.stroke(); c.globalAlpha = 1;
+  // 視野（LiDAR の扇）
+  c.save(); c.translate(rx, ry); c.rotate(-robot.yaw);
+  const fan = c.createRadialGradient(0, 0, 0, 0, 0, 3.2 * mapScale);
+  fan.addColorStop(0, S.auto ? "rgba(79,195,247,.22)" : "rgba(255,138,61,.2)"); fan.addColorStop(1, "rgba(0,0,0,0)");
+  c.fillStyle = fan; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 3.2 * mapScale, -0.8, 0.8); c.closePath(); c.fill();
+  const s = .55 * mapScale;
+  c.fillStyle = col; c.shadowColor = col; c.shadowBlur = 24;
+  c.beginPath(); c.roundRect(-s / 2, -s / 2, s, s, 6); c.fill(); c.shadowBlur = 0;
+  c.fillStyle = "#06202c"; c.beginPath(); c.moveTo(s * .38, 0); c.lineTo(-s * .12, -s * .26); c.lineTo(-s * .12, s * .26); c.closePath(); c.fill();
+  c.restore();
+}
+
+/* ───────── 走り方の印（自律: 回る輪／手動: 操作スティック） ───────── */
+function drawModeIcon(t) {
+  const svg = $("modeIcon");
+  const a = (t / 40) % 360;
+  if (S.auto) {
+    svg.innerHTML = `<g fill="none" stroke="#4fc3f7" stroke-width="3" transform="translate(150 150)">
+      <circle r="120" stroke-dasharray="6 14" transform="rotate(${a})"/>
+      <circle r="92" stroke-opacity=".6" stroke-dasharray="80 30" transform="rotate(${-a * 1.6})"/>
+      <circle r="62" stroke-opacity=".35"/></g>`;
+  } else {
+    const dx = Math.sin(t / 700) * 30, dy = Math.cos(t / 900) * 22;
+    svg.innerHTML = `<g fill="none" stroke="#ff8a3d" stroke-width="3" transform="translate(150 150)">
+      <circle r="110" stroke-opacity=".45"/><circle r="70" stroke-opacity=".25"/>
+      <line x1="0" y1="0" x2="${dx}" y2="${dy}" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="${dx}" cy="${dy}" r="26" fill="#ff8a3d" fill-opacity=".5"/></g>`;
+  }
+}
+let lastAuto = null;
+function renderMode() {
+  if (S.auto === lastAuto) return;
+  const m = $("mode");
+  m.classList.toggle("manual", !S.auto);
+  if (lastAuto !== null) { m.classList.remove("swap"); void m.offsetWidth; m.classList.add("swap"); }
+  lastAuto = S.auto;
+  $("modeBig").textContent = S.auto ? "自律走行" : "手動操作";
+  $("modeSub").textContent = S.auto ? "ロボットが自分で走っています" : "人が操作して走らせています";
+  $("bMode").setAttribute("aria-pressed", !S.auto);
+  showMerit(true);
+}
+
+/* ───────── カメラ映像（偽。盤の天面を見下ろす絵） ───────── */
+const fcv = $("feed"), fctx = fcv.getContext("2d");
+function sizeFeed() { fcv.width = fcv.parentElement.clientWidth; fcv.height = fcv.parentElement.clientHeight; }
+function drawFeed(t) {
+  const c = fctx, w = fcv.width, h = fcv.height;
+  const yaw = S.yaw, pitch = S.pitch, hl = S.lift;
+  const zoom = .75 + hl / 2400;
+  c.fillStyle = "#1b1f22"; c.fillRect(0, 0, w, h);
+  // 天井と床の境（ピッチで上下する）
+  const horizon = h * .5 + pitch * 9;
+  const g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, "#2b3035"); g.addColorStop(clamp(horizon / h, 0, 1), "#3a3f43"); g.addColorStop(1, "#22272b");
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  // 天井の照明
+  for (let i = -6; i < 8; i++) {
+    const x = w / 2 + (i * 260 - yaw * 14) * zoom, y = horizon - 260 - hl * .05;
+    c.fillStyle = "rgba(255,250,230,.55)"; c.fillRect(x, y, 120 * zoom, 14);
+  }
+  // 盤の天面（並び）
+  for (let i = -5; i < 6; i++) {
+    const cx = w / 2 + (i * 300 - yaw * 14) * zoom;
+    const top = horizon + 40 + (hl < 900 ? (900 - hl) * .25 : 0);
+    const pw = 240 * zoom, pd = 120 * zoom * (1 + -pitch / 50);
+    c.fillStyle = "#8b9297"; c.beginPath();
+    c.moveTo(cx - pw / 2, top + pd); c.lineTo(cx + pw / 2, top + pd); c.lineTo(cx + pw * .42, top); c.lineTo(cx - pw * .42, top); c.closePath(); c.fill();
+    c.fillStyle = "#5d6468"; c.fillRect(cx - pw / 2, top + pd, pw, 260 * zoom);
+    // 吊り金具（四隅）
+    c.fillStyle = "#e7c75a";
+    for (const [fx, fy] of [[-.38, .12], [.38, .12], [-.44, .85], [.44, .85]]) {
+      c.beginPath(); c.arc(cx + fx * pw, top + fy * pd, 7 * zoom, 0, 7); c.fill();
+    }
+  }
+  // 画像認識の枠（探している間）
+  if (curTitle.includes("探して")) {
+    const bx = w / 2 + (Math.sin(t / 900) * 120), by = horizon + 80;
+    c.strokeStyle = "#ffcc00"; c.lineWidth = 3; c.setLineDash([16, 10]); c.lineDashOffset = -t / 25;
+    c.strokeRect(bx - 150, by - 30, 300, 170); c.setLineDash([]);
+    c.fillStyle = "#ffcc00"; c.font = "600 20px 'Chakra Petch', monospace"; c.fillText("SCANNING", bx - 146, by - 40);
+  }
+  // 粒・周辺減光・走査線
+  const img = c.getImageData(0, 0, w, h); const d = img.data;
+  for (let i = 0; i < d.length; i += 4 * 7) { const n = (Math.random() - .5) * 26; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  c.putImageData(img, 0, 0);
+  const v = c.createRadialGradient(w / 2, h / 2, h * .3, w / 2, h / 2, w * .7);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.65)"); c.fillStyle = v; c.fillRect(0, 0, w, h);
+  c.fillStyle = "rgba(0,0,0,.12)"; for (let y = (t / 40) % 4; y < h; y += 4) c.fillRect(0, y, w, 1);
+  // 照準
+  c.strokeStyle = "rgba(255,255,255,.7)"; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(w / 2 - 40, h / 2); c.lineTo(w / 2 - 12, h / 2); c.moveTo(w / 2 + 12, h / 2); c.lineTo(w / 2 + 40, h / 2);
+  c.moveTo(w / 2, h / 2 - 40); c.lineTo(w / 2, h / 2 - 12); c.moveTo(w / 2, h / 2 + 12); c.lineTo(w / 2, h / 2 + 40); c.stroke();
+  // 左右の目盛り
+  c.fillStyle = "rgba(255,255,255,.75)"; c.font = "500 16px 'Chakra Petch', monospace"; c.textAlign = "center";
+  for (let a = -180; a <= 180; a += 10) {
+    const x = w / 2 + (a - yaw) * 8; if (x < 40 || x > w - 40) continue;
+    c.fillRect(x, h - 70, 2, a % 30 === 0 ? 16 : 8);
+    if (a % 30 === 0) c.fillText(a + "°", x, h - 80);
+  }
+  c.fillStyle = "#4fc3f7"; c.beginPath(); c.moveTo(w / 2, h - 50); c.lineTo(w / 2 - 9, h - 36); c.lineTo(w / 2 + 9, h - 36); c.closePath(); c.fill();
+}
+
+/* ───────── 立体の模型（three.js） ───────── */
+const M = {};
+function build3D() {
+  const host = $("model");
+  if (!window.THREE) { host.insertAdjacentHTML("beforeend", '<div class="warn" style="opacity:1">立体の模型を読み込めませんでした</div>'); return; }
+  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(2, devicePixelRatio));
+  host.prepend(r.domElement);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(32, 1, .1, 50);
+  scene.add(new THREE.HemisphereLight(0xcfe9ff, 0x0b0e11, .9));
+  const key = new THREE.DirectionalLight(0xffffff, .9); key.position.set(3, 5, 2); scene.add(key);
+  const rim = new THREE.PointLight(0x4fc3f7, 1.2, 8); rim.position.set(-2, 2, -2); scene.add(rim);
+  // 床
+  const grid = new THREE.GridHelper(4, 16, 0x2b6f8f, 0x1c2a33); scene.add(grid);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.48, .5, 64), new THREE.MeshBasicMaterial({ color: 0x4fc3f7, transparent: true, opacity: .6, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = .002; scene.add(ring);
+  const mat = (c, e = 0) => new THREE.MeshStandardMaterial({ color: c, metalness: .4, roughness: .45, emissive: e });
+  const root = new THREE.Group(); scene.add(root);
+  // 台車（0.55 m 角）
+  const base = new THREE.Mesh(new THREE.BoxGeometry(.55, .22, .55), mat(0x2a333b)); base.position.y = .16; root.add(base);
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(base.geometry), new THREE.LineBasicMaterial({ color: 0x4fc3f7 }));
+  edge.position.copy(base.position); root.add(edge);
+  for (const [x, z] of [[-.22, -.22], [.22, -.22], [-.22, .22], [.22, .22]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, .05, 20), mat(0x111111)); w.rotation.z = Math.PI / 2; w.position.set(x, .06, z); root.add(w);
+  }
+  // 昇降機（外の柱は固定、内の柱が伸びる）。模型の 1 m = 実物 1 m。機体の高さは見やすさのため縮めている。
+  const outer = new THREE.Mesh(new THREE.BoxGeometry(.12, 1.2, .12), mat(0x3a4651)); outer.position.set(0, .27 + .6, -.12); root.add(outer);
+  const inner = new THREE.Mesh(new THREE.BoxGeometry(.08, 1.2, .08), mat(0x9fb3c0, 0x0a1a22)); inner.position.set(0, .27 + .6, -.12); root.add(inner);
+  // 目盛り（下端からの量）
+  const ruler = new THREE.Group(); root.add(ruler);
+  for (let i = 0; i <= 18; i++) {
+    const tick = new THREE.Mesh(new THREE.BoxGeometry(i % 5 === 0 ? .1 : .05, .006, .006), new THREE.MeshBasicMaterial({ color: i % 5 === 0 ? 0x8fdcff : 0x3b5a6a }));
+    tick.position.set(.2, 1.47 + i * .1, -.12); ruler.add(tick);
+  }
+  const marker = new THREE.Mesh(new THREE.ConeGeometry(.035, .07, 3), new THREE.MeshBasicMaterial({ color: 0xffcc00 }));
+  marker.rotation.z = Math.PI / 2; root.add(marker);
+  // カメラの頭（ヨー → ピッチ）
+  const yawG = new THREE.Group(); root.add(yawG);
+  const pitchG = new THREE.Group(); pitchG.position.y = .09; yawG.add(pitchG);
+  const mount = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .05, 24), mat(0x3a4651)); yawG.add(mount);
+  const camBody = new THREE.Mesh(new THREE.BoxGeometry(.11, .09, .16), mat(0xdfe6ea)); pitchG.add(camBody);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .04, 20), mat(0x0b0e11, 0x0b3446)); lens.rotation.x = Math.PI / 2; lens.position.z = .1; pitchG.add(lens);
+  // 視野（光の筋）
+  const coneGeo = new THREE.ConeGeometry(.9, 2.4, 4, 1, true); coneGeo.translate(0, -1.2, 0); coneGeo.rotateX(-Math.PI / 2); coneGeo.rotateZ(Math.PI / 4);
+  const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0x4fc3f7, transparent: true, opacity: .13, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  cone.position.z = .1; pitchG.add(cone);
+  const coneEdge = new THREE.LineSegments(new THREE.EdgesGeometry(coneGeo), new THREE.LineBasicMaterial({ color: 0x4fc3f7, transparent: true, opacity: .45 }));
+  coneEdge.position.z = .1; pitchG.add(coneEdge);
+  Object.assign(M, { r, scene, cam, inner, yawG, pitchG, marker, cone, host });
+  sizeModel();
+}
+function sizeModel() {
+  if (!M.r) return;
+  const w = M.host.clientWidth, h = M.host.clientHeight;
+  M.r.setSize(w, h, false); M.cam.aspect = w / h; M.cam.updateProjectionMatrix();
+}
+function draw3D(t) {
+  if (!M.r) return;
+  const hm = S.lift / 1000;               // 下端からの量 [m]
+  const top = .27 + 1.2 + hm;             // 内の柱の上端
+  M.inner.position.y = .27 + .6 + hm;
+  M.yawG.position.set(0, top + .03, -.12);
+  M.marker.position.set(.3, 1.47 + hm, -.12);
+  M.yawG.rotation.y = S.yawKnown ? S.yaw * Math.PI / 180 : Math.sin(t / 500) * .25;
+  M.pitchG.rotation.x = -S.pitch * Math.PI / 180;
+  M.cone.material.opacity = .1 + Math.sin(t / 400) * .04;
+  const a = t / 9000;                     // ゆっくり回り続ける
+  const tgt = new THREE.Vector3(0, .9 + hm * .5, 0);
+  M.cam.position.set(Math.sin(a) * 4.2, 2.1 + hm * .4, Math.cos(a) * 4.2);
+  M.cam.lookAt(tgt);
+  M.r.render(M.scene, M.cam);
+}
+
+/* ───────── hve の数値 ───────── */
+function renderHve() {
+  odoH(S.lift); odoY(S.yaw); odoP(S.pitch);
+  const d = S.liftTarget - S.lift;
+  $("liftDir").textContent = Math.abs(d) > 5 ? (d > 0 ? "▲ 上昇中" : "▼ 下降中") : "";
+  $("model").classList.toggle("unknown", !S.yawKnown);
+  const human = S.owner === "human";
+  $("who").textContent = human ? "人が画面で動かしています" : S.owner === "fk" ? "測定機能が自動で動かしています" : "画像認識が自動で動かしています";
+  $("who").style.setProperty("--whoc", human ? "var(--manual)" : "var(--robot)");
+}
+
+/* ───────── 筋書き（モックアップの自動デモ） ───────── */
+let demo = true, timers = [];
+const at = (ms, fn) => timers.push(setTimeout(() => demo && fn(), ms));
+function clearDemo() { timers.forEach(clearTimeout); timers = []; }
+function runDemo() {
+  clearDemo(); S.estop = false;
+  // th: 自律で盤 2 へ
+  S.view = 0; S.auto = true; S.destLabel = "盤 2"; $("destName").textContent = "盤 2";
+  S.liftTarget = 0; S.yawTarget = 0; S.pitchTarget = 0; S.owner = "auto";
+  robot.trail = []; startRoute("盤 2", arrived2);
+  setScene("盤 2 へ向かっています", "地図を作りながら、盤の前まで自分で走ります。");
+}
+function arrived2() {
+  setScene("盤 2 の位置を確かめています", "盤の前でもう一度カメラで見て、位置を合わせます。");
+  at(2200, () => { S.view = 1; S.liftTarget = 1250; S.pitchTarget = -20; setScene("カメラを上げています", "配電盤の上を見渡すため、昇降機でカメラを持ち上げています。"); });
+  at(9000, () => { S.yawTarget = -70; S.pitchTarget = -35; setScene("配電盤を探しています", "カメラを回して、天板の四隅にある吊り金具を探しています。"); });
+  at(13500, () => { S.yawTarget = 60; });
+  at(18500, () => { S.yawTarget = 0; S.pitchTarget = -50; setScene("配置を計算しています", "見つけた金具から、盤の位置と向きを割り出しています。"); });
+  at(23000, () => { S.view = 2; S.owner = "fk"; S.liftTarget = 800; setScene("盤 2 を測定しています", "測定器を盤の天面に垂直に押し当てます。"); });
+  at(30000, () => { S.view = 1; S.liftTarget = 0; S.pitchTarget = 0; setScene("昇降機を下げています", "安全に走るため、昇降機をいちばん下まで下げます。"); });
+  at(36500, () => { S.view = 0; S.owner = "auto"; S.destLabel = "盤 5"; $("destName").textContent = "盤 5";
+    startRoute("盤 5", arrived5); setScene("盤 5 へ向かっています", "地図を作りながら、盤の前まで自分で走ります。"); });
+}
+function arrived5() {
+  setScene("盤 5 の位置を確かめています", "盤の前でもう一度カメラで見て、位置を合わせます。");
+  at(3000, () => { S.auto = false; startRoute("待機場所", () => at(1500, runDemo));
+    setScene("人が操作して移動しています", "コントローラで、待機場所まで動かします。"); });
+  at(9000, () => { S.view = 1; S.owner = "human"; S.liftTarget = 400; S.yawTarget = 120; S.pitchTarget = 10; S.yawKnown = false;
+    setScene("カメラの向きを確かめています", "人が画面でカメラを動かしています。"); });
+  at(12000, () => { S.yawKnown = true; });
+  at(15000, () => { S.view = 0; S.liftTarget = 0; S.yawTarget = 0; S.pitchTarget = 0; S.owner = "auto";
+    setScene("人が操作して移動しています", "コントローラで、待機場所まで動かします。"); });
+}
+
+/* モックアップの操作 */
+function stopDemo() { demo = false; clearDemo(); $("bAuto").setAttribute("aria-pressed", "false"); }
+$("bAuto").onclick = () => { demo = !demo; $("bAuto").setAttribute("aria-pressed", demo); if (demo) runDemo(); else clearDemo(); };
+document.querySelectorAll(".mock [data-v]").forEach((b) => b.onclick = () => { stopDemo(); S.view = Number(b.dataset.v); });
+$("bMode").onclick = () => { stopDemo(); S.auto = !S.auto;
+  if (S.auto) { S.destLabel = "盤 2"; $("destName").textContent = "盤 2"; robot.x = 1.6; robot.y = 2; startRoute("盤 2", () => setScene("盤 2 の位置を確かめています", "盤の前でもう一度カメラで見て、位置を合わせます。")); setScene("盤 2 へ向かっています", "地図を作りながら、盤の前まで自分で走ります。"); }
+  else { robot.x = 1.6; robot.y = 2; startRoute("manual", null); setScene("人が操作して移動しています", "コントローラで動かしています。"); } };
+$("bStop").onclick = () => { S.estop = !S.estop; $("bStop").setAttribute("aria-pressed", S.estop);
+  $("stage").classList.toggle("stopped", S.estop);
+  if (S.estop) { stopDemo(); prevTitle = [curTitle, $("detail").textContent]; setScene("非常停止中", "非常停止ボタンで止めています。"); }
+  else if (prevTitle) setScene(...prevTitle); };
+let prevTitle = null;
+addEventListener("keydown", (e) => {
+  if (e.key === "1" || e.key === "2" || e.key === "3") { stopDemo(); S.view = Number(e.key) - 1; }
+  if (e.key === "m") $("bMode").click();
+  if (e.key === "e") $("bStop").click();
+});
+
+/* ───────── ループ ───────── */
+let last = performance.now(), trailAt = 0;
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  // 値はなめらかに追う（届く間隔ごとに飛ばない）
+  if (!S.estop) {
+    S.lift += clamp(S.liftTarget - S.lift, -260 * dt, 260 * dt);
+    S.yaw += clamp(S.yawTarget - S.yaw, -28 * dt, 28 * dt);
+    S.pitch += clamp(S.pitchTarget - S.pitch, -30 * dt, 30 * dt);
+    stepRobot(dt);
+  }
+  if (now - trailAt > 120) { trailAt = now; robot.trail.push([robot.x, robot.y]); if (robot.trail.length > 60) robot.trail.shift(); }
+  showView(S.view); renderMode();
+  drawBg(now, dt); drawModeIcon(now);
+  if (S.view === 0 || viewShown === 0) drawMap(now);
+  drawFeed(now); draw3D(now); renderHve();
+  const rem = remaining();
+  odoDist(rem);
+  $("destBar").style.width = robot.total ? (100 * (1 - rem / robot.total)) + "%" : "100%";
+  const el = now - meritAt; $("mTimer").style.width = Math.min(100, el / MERIT_MS * 100) + "%";
+  if (el > MERIT_MS) showMerit(false);
+  const d = new Date(); $("clock").textContent = d.toTimeString().slice(0, 8); $("feedTime").textContent = d.toTimeString().slice(0, 8);
+  requestAnimationFrame(frame);
+}
+
+document.fonts.ready.then(() => {
+  buildMap(); sizeFeed(); build3D();
+  runDemo();
+  requestAnimationFrame(frame);
+});
+</script>
