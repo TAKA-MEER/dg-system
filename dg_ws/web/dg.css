@@ -1,0 +1,40 @@
+/* dg の表示の共通。暗い地（プロジェクタで黒が締まる）、色は JIS の安全色に寄せる。 */
+:root {
+  --font: "BIZ UDPGothic", "BIZ UDゴシック", "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+  --num: "BIZ UDGothic", "Noto Sans Mono", ui-monospace, monospace;
+  --bg: #0e1114;
+  --panel: #171c21;
+  --line: #2a323a;
+  --grid: #1c2329;
+  --fg: #eef2f4;
+  --sub: #a9b4bc;
+  --muted: #6b7680;
+  --active: #ffcc00;   /* 作業中: 安全色の黄 */
+  --done: #2fb36d;     /* 済み: 安全色の緑 */
+  --stop: #e8463a;     /* 止まっている: 安全色の赤 */
+  --robot: #4fc3f7;
+  --trail: rgba(79, 195, 247, 0.35);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--font); }
+body { -webkit-font-smoothing: antialiased; }
+
+.sources { display: flex; gap: 0.5em; flex-wrap: wrap; font-size: 0.8rem; }
+.src { padding: 0.15em 0.6em; border-radius: 999px; border: 1px solid var(--line); color: var(--sub); }
+.src::before { content: "●"; margin-right: 0.35em; font-size: 0.8em; }
+.src.ok::before { color: var(--done); }
+.src.ng { color: var(--muted); }
+.src.ng::before { color: var(--muted); }
+
+/* 場面の色（後に書いたものが勝つ） */
+[class*="scene-"] { --scene: var(--active); }
+.scene-estop, .scene-halted { --scene: var(--stop); }
+.scene-paused, .scene-offline, .scene-idle { --scene: var(--sub); }
+.scene-finish { --scene: var(--done); }
+
+.waiting { color: var(--muted); }
+.status-done { color: var(--done); }
+.status-skipped { color: var(--muted); }
+.status-active { color: var(--active); }
+.status-queued, .status-found { color: var(--sub); }

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dg — 表示の一覧</title>
+<link rel="stylesheet" href="/static/dg.css">
+<style>
+  body { padding: 40px; max-width: 760px; margin: 0 auto; line-height: 1.7; }
+  h1 { font-size: 22px; }
+  a { color: var(--robot); font-size: 20px; font-weight: 700; }
+  li { margin-bottom: 18px; }
+  p { color: var(--sub); margin: 2px 0 0; }
+  code { color: var(--fg); }
+</style>
+</head>
+<body>
+<h1>dg — ロボットの動作を見せる表示</h1>
+<ul>
+  <li><a href="/stage">大画面の観客ビュー</a><p>発表会でプロジェクタ・大型ディスプレイに出す（全画面: F11）。</p></li>
+  <li><a href="/guide">お立会の説明ビュー</a><p>お客様の手元の端末で開く。</p></li>
+  <li><a href="/caption">字幕・実況テロップ</a><p>単独で出すか、配信ソフトに重ねる（<code>/caption?bg=transparent&amp;lines=2</code>）。</p></li>
+</ul>
+<div class="sources" id="sources"></div>
+<script src="/static/dg.js"></script>
+<script>DG.connect({ onSnapshot: (s) => DG.renderSources(document.getElementById("sources"), s) });</script>
+</body>
+</html>

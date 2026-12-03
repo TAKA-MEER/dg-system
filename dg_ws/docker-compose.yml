@@ -1,0 +1,22 @@
+# dg_robot: th-system と同じ PC で、別のコンテナとして動かす（spec DG-D4）。
+# 兄弟リポジトリの型（msgs）は読み取り専用でマウントし、起動時にコンテナの中でビルドする（scripts/run.sh）。
+services:
+  dg_robot:
+    build:
+      context: .
+      network: host
+    container_name: dg_robot
+    network_mode: host
+    environment:
+      # 実機は 10（th と同じ）。試験は -e ROS_DOMAIN_ID=79 で分ける（th の試験 77・fk の試験 78）
+      - ROS_DOMAIN_ID=10
+      # th_robot と /dev/shm を共有できないので UDP だけにする（fk-system CLAUDE.md の記録。th の fastdds_udp.xml）
+      - FASTRTPS_DEFAULT_PROFILES_FILE=/root/th_msgs_ref/fastdds_udp.xml
+      - DG_CONFIG=config/dg.json
+    volumes:
+      - .:/root/dg_ws
+      - ../../th-system/th_ws/src/th_system_msgs:/root/msgs_src/th_system_msgs:ro
+      - ../../th-system/th_ws/scripts/vibe_measure/fastdds_udp.xml:/root/th_msgs_ref/fastdds_udp.xml:ro
+      - ../../fk-system/fk_ws/src/fk_msgs:/root/msgs_src/fk_msgs:ro
+      - ../../ss-system/ss_ws/src/ss_msgs:/root/msgs_src/ss_msgs:ro
+    restart: unless-stopped

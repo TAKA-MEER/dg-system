@@ -1,0 +1,201 @@
+"""th・fk・ss を ROS 2 で読む（詳細設計 §2）。コンテナの中でだけ動く。
+
+- **購読だけ**。パブリッシャ・サービス・アクションのクライアントを作らない（spec `DG-P1`）。
+- 型が取り込めない相手は購読しない（その区分は「接続待ち」のまま。spec `DG-P3`）。
+- フィールドは getattr で既定値つきで読む（相手の型の足し引きで落ちない）。
+- コールバックは rclpy のスレッドで走るので、Hub へは asyncio のループに渡して書く。
+
+**未検証**: 実機・sim の th／fk／ss に繋いで確かめていない（ImplementationPlan `WP-ROS-01`）。
+"""
+from __future__ import annotations
+
+import importlib
+import logging
+import math
+import threading
+import time
+from typing import Any, Callable, Dict, List, Optional
+
+from ..mapimg import grid_to_png
+
+log = logging.getLogger("dg.ros")
+
+MAP_FRAME, BASE_FRAME = "map", "base_link"  # th の名前（th_ws の設定で base_link）
+TF_POSE_HZ = 5.0
+
+
+def _g(msg: Any, name: str, default: Any = None) -> Any:
+    return getattr(msg, name, default)
+
+
+def _load(module: str, name: str):
+    try:
+        return getattr(importlib.import_module(module), name)
+    except (ImportError, AttributeError) as e:
+        log.warning("型 %s.%s が無いので購読しない: %s", module, name, e)
+        return None
+
+
+# --- 変換（純関数。試験はこれを偽のメッセージで縛る） ---
+
+def conv_system_state(m) -> Dict[str, Any]:
+    return {"mode": _g(m, "mode", ""), "state": _g(m, "state", ""),
+            "estop": bool(_g(m, "estop_ui", False) or _g(m, "estop_hw", False))}
+
+
+def conv_active_faults(m) -> List[Dict[str, str]]:
+    types = list(_g(m, "types", []) or [])
+    sev = list(_g(m, "severities", []) or [])
+    return [{"type": t, "severity": sev[i] if i < len(sev) else ""} for i, t in enumerate(types)]
+
+
+def conv_measure_status(m) -> Optional[Dict[str, float]]:
+    if not _g(m, "pose_valid", False):
+        return None
+    return {"x": float(_g(m, "x", 0.0)), "y": float(_g(m, "y", 0.0)), "yaw": float(_g(m, "yaw", 0.0))}
+
+
+def conv_auto_state(m) -> Dict[str, Any]:
+    goal = None
+    if _g(m, "goal_valid", False):
+        goal = {"x": float(_g(m, "goal_x", 0.0)), "y": float(_g(m, "goal_y", 0.0)), "yaw": float(_g(m, "goal_yaw", 0.0))}
+    return {"phase": _g(m, "phase", ""), "panel_id": _g(m, "panel_id", ""), "queue": list(_g(m, "queue", []) or []),
+            "side": _g(m, "side", ""), "halt_reason": _g(m, "halt_reason", ""), "goal": goal}
+
+
+def conv_layout(m) -> Dict[str, Any]:
+    panels = []
+    for p in _g(m, "panels", []) or []:
+        panels.append({"id": _g(p, "panel_id", ""), "x": float(_g(p, "x", 0.0)), "y": float(_g(p, "y", 0.0)),
+                       "yaw": float(_g(p, "front_yaw", 0.0)), "width": float(_g(p, "width_m", 0.0)),
+                       "depth": float(_g(p, "depth_m", 0.0))})
+    return {"panels": panels}
+
+
+def conv_results(m) -> List[Dict[str, str]]:
+    return [{"panel_id": _g(r, "panel_id", ""), "result": _g(r, "result", ""), "reason": _g(r, "reason", ""),
+             "side": _g(r, "side", "")} for r in _g(m, "results", []) or []]
+
+
+def conv_transform(t) -> Dict[str, float]:
+    """geometry_msgs/TransformStamped → 位置と向き（yaw）。"""
+    tr, q = t.transform.translation, t.transform.rotation
+    yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+    return {"x": float(tr.x), "y": float(tr.y), "yaw": yaw}
+
+
+def conv_map(m) -> tuple:
+    info = m.info
+    meta = {"width": int(info.width), "height": int(info.height), "resolution": float(info.resolution),
+            "origin_x": float(info.origin.position.x), "origin_y": float(info.origin.position.y)}
+    return meta, grid_to_png(meta["width"], meta["height"], list(m.data))
+
+
+class RosSource:
+    def __init__(self, hub, loop, map_min_interval_s: float = 2.0):
+        self.hub = hub
+        self.loop = loop
+        self.map_min_interval_s = map_min_interval_s
+        self._pending_map = None
+        self._status_pose_at = -1e9  # /measure/status から最後に位置を得た時刻（monotonic）
+        self._vision: Dict[str, Any] = {"phase": "IDLE", "step": None}
+        self._robot: Dict[str, Any] = {"mode": "", "state": "", "estop": False, "faults": []}
+
+    def _post(self, fn: Callable, *args) -> None:
+        self.loop.call_soon_threadsafe(fn, *args)
+
+    def start(self) -> threading.Thread:
+        t = threading.Thread(target=self._spin, name="dg-ros", daemon=True)
+        t.start()
+        return t
+
+    def _spin(self) -> None:
+        import rclpy
+        from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+
+        rclpy.init()
+        node = rclpy.create_node("dg_collector")
+        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        default = QoSProfile(depth=5)
+
+        def sub(module, name, topic, cb, qos):
+            typ = _load(module, name)
+            if typ is not None:
+                node.create_subscription(typ, topic, cb, qos)
+
+        sub("th_system_msgs.msg", "SystemState", "/system/state", self._on_system_state, default)
+        sub("th_system_msgs.msg", "ActiveFaults", "/safety/active_faults", self._on_faults, default)
+        sub("th_system_msgs.msg", "MeasureStatus", "/measure/status", self._on_measure_status, default)
+        sub("nav_msgs.msg", "OccupancyGrid", "/map", self._on_map, latched)
+        sub("fk_msgs.msg", "AutoState", "/fk/auto/state", lambda m: self._post(self.hub.update, "measure", conv_auto_state(m)), latched)
+        sub("fk_msgs.msg", "Layout", "/fk/auto/layout", lambda m: self._post(self.hub.update, "layout", conv_layout(m)), latched)
+        sub("fk_msgs.msg", "PanelResults", "/fk/auto/results", lambda m: self._post(self.hub.update, "results", conv_results(m)), latched)
+        sub("ss_msgs.msg", "LocatorStatus", "/ss/locate/status", self._on_ss_status, latched)
+        action = _load("ss_msgs.action", "LocatePanels")
+        if action is not None:
+            node.create_subscription(action.Impl.FeedbackMessage, "/ss/locate/panels/_action/feedback",
+                                     self._on_ss_feedback, default)
+        node.create_timer(self.map_min_interval_s, self._flush_map)
+        self._setup_tf(node)
+        try:
+            rclpy.spin(node)
+        finally:
+            node.destroy_node()
+            rclpy.shutdown()
+
+    # --- コールバック（rclpy のスレッド） ---
+
+    def _on_system_state(self, m) -> None:
+        self._robot.update(conv_system_state(m))
+        self._post(self.hub.update, "robot", dict(self._robot))
+
+    def _on_faults(self, m) -> None:
+        self._robot["faults"] = conv_active_faults(m)
+        self._post(self.hub.update, "robot", dict(self._robot))
+
+    def _on_measure_status(self, m) -> None:
+        pose = conv_measure_status(m)
+        if pose is not None:
+            self._status_pose_at = time.monotonic()
+            self._post(self.hub.update, "pose", pose)
+
+    # th の MeasureStatus はまだ th の型に無い（2026-12-02 時点で案）。無い・来ない間は TF から位置を取る
+    def _setup_tf(self, node) -> None:
+        try:
+            import tf2_ros
+        except ImportError:
+            log.warning("tf2_ros が無いので TF から位置を取らない")
+            return
+        self._tf_buffer = tf2_ros.Buffer()
+        self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, node)
+        node.create_timer(1.0 / TF_POSE_HZ, self._tf_pose)
+
+    def _tf_pose(self) -> None:
+        if time.monotonic() - self._status_pose_at < 1.0:
+            return  # /measure/status が来ている間はそちらを使う
+        try:
+            from rclpy.time import Time
+            t = self._tf_buffer.lookup_transform(MAP_FRAME, BASE_FRAME, Time())
+        except Exception:  # 地図がまだ無い・TF が来ていない
+            return
+        self._post(self.hub.update, "pose", conv_transform(t))
+
+    def _on_map(self, m) -> None:
+        self._pending_map = m  # 最新だけ持ち、周期で画像にする（spec DG-P2）
+
+    def _flush_map(self) -> None:
+        m, self._pending_map = self._pending_map, None
+        if m is not None:
+            meta, png = conv_map(m)
+            self._post(self.hub.update_map, meta, png)
+
+    def _on_ss_status(self, m) -> None:
+        phase = _g(m, "phase", "IDLE")
+        self._vision["phase"] = phase
+        if phase != "RUNNING":
+            self._vision["step"] = None
+        self._post(self.hub.update, "vision", dict(self._vision))
+
+    def _on_ss_feedback(self, m) -> None:
+        self._vision["step"] = _g(_g(m, "feedback", None), "phase", None)
+        self._post(self.hub.update, "vision", dict(self._vision))

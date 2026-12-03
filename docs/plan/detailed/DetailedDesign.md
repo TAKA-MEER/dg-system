@@ -1,0 +1,156 @@
+# 詳細設計書
+
+[仕様書](../spec/Spec.md) をどう実装するか。**関連システムの名前は写しの正ではない**（正は相手の文書とコード。§2 の出典を見る）。
+
+---
+
+## 1. 構成
+
+```
+                    ┌──────────────── dg_collector（1 プロセス・コンテナ dg_robot） ────────────────┐
+ th / fk / ss ─ROS 2─▶ sources/ros.py ─┐                                                              │
+ hve 昇降部 ──WS────▶ sources/hve_lift.py ┼─▶ Hub（いまの様子）─▶ scene.py（場面）─▶ narrator.py（字幕）│
+ hve カメラ ──MJPEG──▶ mjpeg.py（中継）   │        │                                                    │
+ （開発・リハーサル） sources/fake.py ────┘        ▼                                                    │
+                                            server.py（aiohttp）  /ws ・ /map.png ・ /camera.mjpg     │
+                    └──────────────────────────────┬───────────────────────────────────────────────┘
+                                                   ▼  ブラウザ（読むだけ）
+                                  /stage（大画面） /guide（お立会） /caption（テロップ）
+```
+
+- **情報収集系＝`dg_collector` 1 つ**（spec `DG-D1`）。表示はすべてブラウザのページで、`/ws` から同じ「いまの様子」を受ける。
+  表示を足すときは `web/` にページを足すだけで、収集系は変えない。
+- **情報源（source）は差し替えられる。**実機は `ros` ＋ `hve_lift` ＋カメラの中継、機材が無いときは `fake`（筋書きを再生する）。
+  どの情報源も `Hub.update(区分, 値)` を呼ぶだけで、Hub 以降は情報源を知らない。
+- **読むだけ**（spec `DG-P1`）: ROS 2 は購読だけでパブリッシャ・サービスクライアント・アクションクライアントを作らない。
+  昇降部へは `hello` の `role: "observe"` だけを送り、`hold`・`goto` は送らない。表示から `/ws` に来たものは捨てる。
+
+## 2. 読むもの（出典）
+
+| 区分 | 相手 | 読むもの | 出典 |
+| --- | --- | --- | --- |
+| `robot` | th | `/system/state`（`th_system_msgs/SystemState`: `mode`・`state`・`estop_ui`・`estop_hw`） | th `DetailedDesign-names.md` §5.1 |
+| `robot` | th | `/safety/active_faults`（`ActiveFaults`: `types`・`severities`） | 同上 |
+| `pose` | th | `/measure/status`（`MeasureStatus`: `pose_valid`・`x`・`y`・`yaw`。map フレーム） | th `DetailedDesign-measure.md` §3.3 |
+| `pose`（代わり） | th | TF `map` → `base_link`（5 Hz）。**`/measure/status` が 1 s 来ていない間だけ**使う。**`MeasureStatus` は 2026-12-02 時点で th の型（`th_system_msgs`）にまだ無い**（th の文書では案） | th `th_ws` の設定（`base_link`） |
+| `map` | th | `/map`（`nav_msgs/OccupancyGrid`。transient_local） | 同上 §2 |
+| `measure` | fk | `/fk/auto/state`（`fk_msgs/AutoState`: `phase`・`panel_id`・`queue`・`side`・`halt_reason`・`goal_*`） | fk `DetailedDesign-names.md` §3・§4 |
+| `layout` | fk | `/fk/auto/layout`（`Layout.panels`: `panel_id`・`x`・`y`・`front_yaw`・`width_m`・`depth_m`） | 同上 |
+| `results` | fk | `/fk/auto/results`（`PanelResults.results`: `panel_id`・`result`・`reason`・`side`） | 同上 |
+| `vision` | ss | `/ss/locate/status`（`LocatorStatus.phase`: `IDLE`/`RUNNING`/`CLEANING`） | ss `DetailedDesign-names.md` §3 |
+| `vision` | ss | `/ss/locate/panels/_action/feedback`（feedback の `phase`: `RAISING`/`SCANNING`/`ESTIMATING`） | 同上 |
+| `lift` | hve 昇降部 | WS `/ws/module` の `state`（`height_mm`・`dir`・`bottom`・`owner_name`・`owner_operator`・`modules[].busy_label`・`goto`） | hve `DetailedDesign-protocol.md` §2.2・`-protocol-modules.md` §3 |
+| （映像） | hve カメラ | HTTP `:8080/stream`（MJPEG） | hve `DetailedDesign-protocol.md` §1 |
+
+- **型が取り込めない相手は購読しない**（例: `fk_msgs` が無い）。起動は続け、その区分は「接続待ち」のまま（spec `DG-P3`）。
+- **フィールドは `getattr` で既定値つきで読む。**相手の型に足し引きがあっても落ちない。
+- **同じ PC の別コンテナから th を購読するには UDP だけの FastDDS のプロファイルが要る**（fk-system `CLAUDE.md` の記録。th `th_ws/scripts/vibe_measure/fastdds_udp.xml` を `FASTRTPS_DEFAULT_PROFILES_FILE` で渡す）。
+
+## 3. いまの様子（`/ws` で配るもの）
+
+UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類を分ける。
+
+```json
+{"t":"snapshot","seq":120,"time":1764660000.5,
+ "scene":{"key":"goal","title":"盤 2 へ向かっています","detail":"地図を作りながら、盤の前まで自分で走ります。","panel":"P002"},
+ "sources":{"th":{"ok":true,"age_s":0.1},"fk":{"ok":true,"age_s":0.3},"ss":{"ok":false,"age_s":null},"lift":{"ok":true,"age_s":0.1},"camera":{"ok":true,"age_s":0.2}},
+ "robot":{"mode":"AUTO_MEASURE","state":"RUNNING","estop":false,"faults":[]},
+ "pose":{"x":1.2,"y":0.4,"yaw":0.3},
+ "map":{"version":3,"width":200,"height":150,"resolution":0.05,"origin_x":-2.0,"origin_y":-3.0},
+ "lift":{"height_mm":0,"dir":null,"bottom":true,"owner_name":null,"busy_label":null},
+ "measure":{"phase":"GOAL","panel_id":"P002","queue":["P003"],"side":"front","halt_reason":"","goal":{"x":1.8,"y":0.9,"yaw":1.57}},
+ "layout":{"panels":[{"id":"P001","label":"盤 1","x":2.0,"y":1.0,"yaw":1.57,"width":0.7,"depth":0.86}]},
+ "results":[{"panel_id":"P001","label":"盤 1","result":"DONE","reason":"","reason_text":""}],
+ "vision":{"phase":"IDLE","step":null}}
+```
+
+```json
+{"t":"event","id":42,"time":1764660001.0,"kind":"scene","text":"盤 2 へ向かっています"}
+```
+
+| 種類 | いつ | 中身 |
+| --- | --- | --- |
+| `snapshot` | 繋いだ直後と、変わったとき（`broadcast_hz` で間引く）。変わらなくても `keepalive_s` ごと（鮮度の表示のため） | 上の形。区分は届いていなければ `null` |
+| `event` | 字幕を出すとき（§5） | `kind`（`scene`/`found`/`done`/`skipped`/`link`）・`text` |
+| `history` | 繋いだ直後に 1 回 | `events`（直近 `history_size` 件） |
+
+- **地図は `/ws` に載せない。**`map.version` が変わったら、表示が `GET /map.png?v=<version>` で取り直す（灰色の PNG。未知 205・空き 255・占有 0。上下を返して画像の上が地図の +y）。
+- **鮮度**: 区分ごとに最後に受けた時刻を持ち、`stale_s`（既定 3 s。地図は対象外）を過ぎたら `ok: false`。古い区分の値は消さないが、場面の判定では無いものとして扱う（spec `DG-P3`）。
+
+## 4. 場面の決め方（`scene.py`。純関数）
+
+上から順に当てはめ、最初に当たったものにする。**古い区分は無いものとして判定する。**
+
+| # | 条件 | `key` | 題（`title`） | 説明（`detail`） |
+| --- | --- | --- | --- | --- |
+| 1 | th が無い | `offline` | 準備中 | ロボットとの接続を待っています。 |
+| 2 | `robot.estop` | `estop` | 非常停止中 | 非常停止ボタンで止めています。 |
+| 3 | 測定の段が `HALTED`、または重大（`CRITICAL`）な異常 | `halted` | 安全のため止まっています | 安全を確かめるまで、作業を止めています。 |
+| 4 | 測定の段が `PAUSED` | `paused` | 一時停止中 | 人の操作で止めています。 |
+| 5 | 段 `REENTRY` | `reentry` | 作業に戻る準備をしています | 中断したところから作業に戻ります。 |
+| 6 | 段 `PREPARE` か `SURVEY`、または段が無く画像認識が `RUNNING` で、画像認識の途中経過が `RAISING` | `raise` | カメラを上げています | 配電盤の上を見渡すため、昇降機でカメラを持ち上げています。 |
+| 7 | 同上で `SCANNING` | `scan` | 配電盤を探しています | カメラを回して、天板の四隅にある吊り金具を探しています。 |
+| 8 | 同上で `ESTIMATING` | `estimate` | 配置を計算しています | 見つけた金具から、盤の位置と向きを割り出しています。 |
+| 9 | 段 `PREPARE`・`SURVEY`（上に当たらない） | `survey` | 周りを調べています | 測る盤を見つけるため、周りを調べています。 |
+| 10 | 段 `SELECT` | `select` | 測る盤を選んでいます | 見つけた盤の配置図から、測る盤を選びます。 |
+| 11 | 段 `LOWER` | `lower` | 昇降機を下げています | 安全に走るため、昇降機をいちばん下まで下げます。 |
+| 12 | 段 `GOAL` | `goal` | {盤} へ向かっています | 地図を作りながら、盤の前まで自分で走ります。 |
+| 13 | 段 `RECHECK` | `recheck` | {盤} の位置を確かめています | 盤の前でもう一度カメラで見て、位置を合わせます。 |
+| 14 | 段 `AT_PANEL` | `measure` | {盤} を測定しています | 測定器を盤の天面に垂直に押し当てます。 |
+| 15 | 段 `FINISH` | `finish` | 測定が終わりました | 測った盤 N 面・測れなかった盤 M 面。 |
+| 16 | 昇降機が動いている（`dir` が `up`/`down`） | `lift` | 昇降機を{上げ／下げ}ています | （`busy_label` があればそれ） |
+| 17 | それ以外 | `idle` | 待機中 | 次の指示を待っています。 |
+
+- **{盤}** は `panel_id` の数字から「盤 N」（`P002` → 盤 2）。数字が無ければ `panel_id` のまま。
+- 軽い異常（`RECOVERABLE`）は場面を変えない（表示側で小さな印だけ）。異常の種類は出さない（spec `DG-O6` の暫定）。
+- 文言は spec `DG-O3` が決まるまでの暫定。**文言は `scene.py` の表 1 か所にだけ置く**（表示側に持たない）。
+
+## 5. 字幕（`narrator.py`）
+
+| 出来事 | 文 | `kind` |
+| --- | --- | --- |
+| 場面が変わって `scene_settle_s`（既定 1.0 s）続いた | 場面の題 | `scene` |
+| 配置図の盤が増えた | 「盤を N 面見つけました」（N は合計） | `found` |
+| 結果に `DONE` が増えた | 「{盤} の測定が終わりました」 | `done` |
+| 結果に `SKIPPED` が増えた | 「{盤} は今回は測れませんでした。{理由}」 | `skipped` |
+| 情報源が途切れた・戻った（th のみ） | 「ロボットとの接続が切れました」／「ロボットとつながりました」 | `link` |
+
+- **落ち着くまで出さない**: 場面は `scene_settle_s` 同じ値が続いて初めて字幕にする。同じ場面の題を `repeat_guard_s`（既定 10 s）以内に再び出さない。
+- 測れなかった理由（fk `PanelResult.reason`）の言い換え: `no_path` 通れる道が見つかりませんでした／`stand_blocked` 盤の前に立てる場所がありませんでした／`top_not_found` 天面が見つかりませんでした／それ以外 条件がそろいませんでした。
+
+## 6. 表示（`dg_ws/web/`）
+
+| パス | 表示 | 要点 |
+| --- | --- | --- |
+| `/stage` | 大画面の観客ビュー（spec §4.1） | 上に場面（大きな字）、左に地図（ロボット・盤・行き先）、右にカメラと昇降機の高さ、下に字幕。16:9 で 3 m 先から読める字の大きさ |
+| `/guide` | お立会の説明ビュー（spec §4.2） | 場面と説明文、盤ごとの結果の表、出来事の記録。地図は小さく。縦横どちらでも崩れない |
+| `/caption` | 字幕・実況テロップ（spec §4.3） | 最新の字幕を下に大きく。`?bg=transparent` で背景を透かす（配信ソフトに重ねる）。`?lines=N` で残す行数 |
+
+- 共通の `dg.js` が `/ws` に繋ぎ、切れたら 2 秒ごとに繋ぎ直す。**送るものは無い**（読むだけ）。
+- 区分が古い・無いときは、その部分を灰色にして「接続待ち」と出す（地図・映像の枠は残す）。
+
+## 7. 名前・ポート
+
+| 名前 | 値 | 出どころ |
+| --- | --- | --- |
+| コンテナ | `dg_robot` | th `th_robot`・fk `fk_robot` に揃えた（案） |
+| 表示のポート `web_port` | **8092** | th 5173・9090、fk 8091・9091 と重ならない（案） |
+| 昇降部の名乗り | `{"t":"hello","name":"dg","role":"observe","operator":"auto","ceiling_sensor":false}` | hve `-protocol-modules.md` §1.1。**名前 `dg` は hve との取り決めが要る**（spec `DG-O10`） |
+| `ROS_DOMAIN_ID` | 実機 10（th と同じ）／試験 79 | th の試験 77・fk の試験 78 と分ける（案） |
+| 設定ファイル | `dg_ws/config/dg.json`（実機）・`dg_ws/config/fake.json`（偽の情報源） | — |
+
+## 8. 設定（`dg.json`）
+
+| 鍵 | 既定 | 意味 |
+| --- | --- | --- |
+| `web_port` | 8092 | 表示を配るポート |
+| `sources` | `["ros","hve_lift"]` | 使う情報源（`ros`・`hve_lift`・`fake`） |
+| `broadcast_hz` | 5 | `snapshot` を送る上限の頻度 |
+| `keepalive_s` | 1.0 | 変わらなくても送る間隔 |
+| `stale_s` | 3.0 | 区分を古いとみなすまで |
+| `scene_settle_s`・`repeat_guard_s` | 1.0・10.0 | §5 |
+| `history_size` | 50 | 字幕の記録の件数 |
+| `map_min_interval_s` | 2.0 | 地図を画像にし直す最短の間隔（spec `DG-P2`） |
+| `hve_lift_url` | `ws://hve-lift.local/ws/module` | 昇降部。空なら繋がない |
+| `camera_url` | 空 | カメラの MJPEG（例 `http://<カメラモジュールの IP>:8080/stream`）。空なら中継せず、映像の枠を出さない。**カメラモジュールの決まった名前は hve の文書に無い**ので、現地で IP を与える |
+| `fake_speed` | 1.0 | 偽の情報源の再生の速さ |

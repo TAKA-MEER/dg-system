@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dg — お立会の説明</title>
+<link rel="stylesheet" href="/static/dg.css">
+<style>
+  /* お立会の説明ビュー（spec §4.2）。手元の端末で落ち着いて読む。縦横どちらでも崩れない。 */
+  :root { --bg: #f5f3ee; --panel: #ffffff; --line: #dcd8cf; --grid: #ebe8e1; --fg: #1d2226; --sub: #56606a;
+    --muted: #8a939b; --active: #b8860b; --done: #1e7f4f; --stop: #c62f24; --robot: #1677b3; --trail: rgba(22,119,179,.3); }
+  body { font-size: 17px; line-height: 1.7; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 20px 40px; display: grid; gap: 18px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "head head" "now map" "panels log"; }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; grid-template-areas: "head" "now" "panels" "map" "log"; } }
+  header { grid-area: head; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 700; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card h2 { font-size: 14px; color: var(--sub); font-weight: 400; margin: 0 0 8px; letter-spacing: .05em; }
+  .now { grid-area: now; border-left: 8px solid var(--scene); }
+  .now .title { font-size: 30px; font-weight: 700; line-height: 1.35; color: var(--fg); }
+  .now .detail { color: var(--sub); margin-top: 6px; }
+  .now .lift { margin-top: 14px; font-size: 15px; color: var(--sub); }
+  .now .lift b { font-family: var(--num); color: var(--fg); font-size: 20px; }
+  .map { grid-area: map; padding: 0; overflow: hidden; position: relative; min-height: 260px; }
+  .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .map .camera { position: absolute; right: 10px; top: 10px; width: 36%; border-radius: 6px; overflow: hidden; background: #000; }
+  .map .camera img { width: 100%; display: block; }
+  .panels { grid-area: panels; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--sub); font-weight: 400; }
+  td.name { font-weight: 700; white-space: nowrap; }
+  td.st { white-space: nowrap; font-weight: 700; }
+  .log { grid-area: log; }
+  .log ol { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
+  .log li { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+  .log time { font-family: var(--num); color: var(--muted); white-space: nowrap; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ロボットの動作の説明</h1>
+    <div class="sources" id="sources"></div>
+  </header>
+
+  <section class="card now scene-offline" id="now">
+    <h2>いま行っていること</h2>
+    <div class="title" id="title">準備中</div>
+    <div class="detail" id="detail">表示の準備をしています。</div>
+    <div class="lift" id="lift"></div>
+  </section>
+
+  <section class="card map">
+    <canvas id="map"></canvas>
+    <div class="camera" id="camera" hidden><img id="camera-img" alt="カメラの映像"></div>
+  </section>
+
+  <section class="card panels">
+    <h2>盤ごとの結果</h2>
+    <table>
+      <thead><tr><th>盤</th><th>状態</th><th>補足</th></tr></thead>
+      <tbody id="panels"><tr><td colspan="3" class="empty">まだ盤を見つけていません</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card log">
+    <h2>これまでの出来事</h2>
+    <ol id="log"><li class="empty">まだありません</li></ol>
+  </section>
+</div>
+
+<script src="/static/dg.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const mapView = new DG.MapView($("map"), { trail: true, invert: false });
+  let cameraOn = false;
+  let lastPanelsKey = "";
+
+  function render(s) {
+    $("now").className = "card now scene-" + s.scene.key;
+    $("title").textContent = s.scene.title;
+    $("detail").textContent = s.scene.detail;
+    const lift = s.sources.lift.ok ? s.lift : null;
+    $("lift").innerHTML = lift && lift.height_mm != null
+      ? `昇降機の高さ <b>${Math.round(lift.height_mm).toLocaleString()}</b> mm${lift.dir === "up" ? "（上昇中）" : lift.dir === "down" ? "（下降中）" : ""}`
+      : "";
+
+    mapView.update(s);
+    const wantCamera = s.camera && s.camera.configured;
+    if (wantCamera !== cameraOn) {
+      cameraOn = wantCamera;
+      $("camera").hidden = !cameraOn;
+      $("camera-img").src = cameraOn ? "/camera.mjpg" : "";
+    }
+
+    const rows = Object.values(DG.panelStatus(s));
+    const key = JSON.stringify(rows.map((r) => [r.panel.id, r.status, r.reason]));
+    if (key !== lastPanelsKey) {
+      lastPanelsKey = key;
+      const tb = $("panels");
+      tb.replaceChildren();
+      if (!rows.length) {
+        const tr = DG.el("tr"); const td = DG.el("td", "empty", "まだ盤を見つけていません");
+        td.colSpan = 3; tr.appendChild(td); tb.appendChild(tr);
+      }
+      for (const r of rows) {
+        const tr = DG.el("tr");
+        tr.append(DG.el("td", "name", r.panel.label || r.panel.id),
+                  DG.el("td", "st status-" + r.status, DG.STATUS_TEXT[r.status]),
+                  DG.el("td", null, r.reason));
+        tb.appendChild(tr);
+      }
+    }
+    DG.renderSources($("sources"), s);
+  }
+
+  function addLog(ev, prepend = true) {
+    const ol = $("log");
+    const empty = ol.querySelector(".empty");
+    if (empty) empty.remove();
+    const li = DG.el("li");
+    li.append(DG.el("time", null, DG.clock(ev.time)), DG.el("span", null, ev.text));
+    prepend ? ol.prepend(li) : ol.append(li);
+  }
+
+  DG.connect({
+    onSnapshot: render,
+    onEvent: (ev) => addLog(ev),
+    onHistory: (evs) => { $("log").replaceChildren(); evs.slice().reverse().forEach((e) => addLog(e, false));
+      if (!evs.length) $("log").appendChild(DG.el("li", "empty", "まだありません")); },
+  });
+</script>
+</body>
+</html>

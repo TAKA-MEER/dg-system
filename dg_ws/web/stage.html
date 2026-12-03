@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dg — 観客ビュー</title>
+<link rel="stylesheet" href="/static/dg.css">
+<style>
+  /* 大画面の観客ビュー（spec §4.1）。16:9 で 3 m 先から読める字。vw/vh で画面に追従する。 */
+  body { overflow: hidden; cursor: none; }
+  .stage { display: grid; height: 100vh; padding: 2vh 2vw; gap: 2vh 2vw;
+    grid-template-columns: 1fr 30vw; grid-template-rows: auto 1fr auto;
+    grid-template-areas: "scene scene" "map side" "caption caption"; }
+
+  .scene { grid-area: scene; display: flex; align-items: center; gap: 2vw; }
+  .scene-bar { width: 1.2vw; align-self: stretch; background: var(--scene); border-radius: 0.4vw; }
+  .scene-text { flex: 1; min-width: 0; }
+  .scene-title { font-size: clamp(32px, 5.2vw, 120px); font-weight: 700; line-height: 1.15; letter-spacing: 0.02em;
+    color: var(--scene); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scene-detail { font-size: clamp(16px, 1.9vw, 44px); color: var(--sub); margin-top: 0.4vh; }
+  .scene.blink .scene-bar { animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  .progress { text-align: right; font-size: clamp(16px, 1.6vw, 36px); color: var(--sub); white-space: nowrap; }
+  .progress b { font-family: var(--num); font-size: 2.2em; color: var(--fg); font-weight: 700; }
+
+  .map { grid-area: map; position: relative; background: var(--panel); border-radius: 1vw; overflow: hidden; }
+  .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .map .legend { position: absolute; left: 1.2vw; bottom: 1.2vh; display: flex; gap: 1.4vw;
+    font-size: clamp(12px, 1.1vw, 24px); color: var(--sub); }
+  .legend i { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.4em; vertical-align: -0.1em; border-radius: 2px; }
+
+  .side { grid-area: side; display: flex; flex-direction: column; gap: 2vh; min-height: 0; }
+  .camera { position: relative; background: #000; border-radius: 1vw; overflow: hidden; aspect-ratio: 16 / 9; }
+  .camera img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .camera .tag, .box h2 { font-size: clamp(12px, 1.1vw, 24px); color: var(--sub); font-weight: 400; margin: 0; }
+  .camera .tag { position: absolute; left: 0.8vw; top: 0.6vh; background: rgba(0,0,0,.55); padding: 0.1em 0.5em; border-radius: 4px; }
+  .box { background: var(--panel); border-radius: 1vw; padding: 1.6vh 1.4vw; }
+  .lift { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .lift-body { flex: 1; display: flex; align-items: stretch; gap: 1.4vw; min-height: 0; margin-top: 1vh; }
+  .lift-track { width: 2.4vw; background: var(--grid); border-radius: 0.6vw; position: relative; }
+  .lift-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--robot); border-radius: 0.6vw; transition: height .2s linear; }
+  .lift-num { align-self: flex-end; font-family: var(--num); font-size: clamp(28px, 4vw, 96px); font-weight: 700; line-height: 1; }
+  .lift-num small { font-size: 0.4em; color: var(--sub); margin-left: 0.2em; }
+  .lift-dir { font-size: clamp(14px, 1.5vw, 34px); color: var(--active); min-height: 1.3em; }
+
+  .caption { grid-area: caption; display: flex; align-items: baseline; gap: 1.5vw; min-height: 5.5vh;
+    border-top: 1px solid var(--line); padding-top: 1.4vh; }
+  .caption time { font-family: var(--num); font-size: clamp(14px, 1.3vw, 30px); color: var(--muted); }
+  .caption .text { font-size: clamp(20px, 2.6vw, 60px); font-weight: 700; animation: rise .4s ease-out; }
+  @keyframes rise { from { transform: translateY(0.4em); opacity: 0; } }
+  .corner { position: fixed; right: 2vw; bottom: 1.4vh; }
+  .waiting-overlay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
+    font-size: clamp(16px, 1.8vw, 40px); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <section class="scene scene-offline" id="scene">
+    <div class="scene-bar"></div>
+    <div class="scene-text">
+      <div class="scene-title" id="title">準備中</div>
+      <div class="scene-detail" id="detail">表示の準備をしています。</div>
+    </div>
+    <div class="progress" id="progress"></div>
+  </section>
+
+  <section class="map">
+    <canvas id="map"></canvas>
+    <div class="waiting-overlay" id="map-wait">地図を待っています</div>
+    <div class="legend">
+      <span><i style="background:var(--robot)"></i>ロボット</span>
+      <span><i style="background:var(--active)"></i>作業中</span>
+      <span><i style="background:var(--done)"></i>測定済み</span>
+      <span><i style="background:var(--muted)"></i>測れなかった</span>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="camera" id="camera" hidden>
+      <img id="camera-img" alt="">
+      <span class="tag">カメラ</span>
+    </div>
+    <div class="box lift">
+      <h2>昇降機の高さ</h2>
+      <div class="lift-body">
+        <div class="lift-track"><div class="lift-fill" id="lift-fill" style="height:0"></div></div>
+        <div style="display:flex;flex-direction:column;justify-content:flex-end">
+          <div class="lift-dir" id="lift-dir"></div>
+          <div class="lift-num" id="lift-num">—<small>mm</small></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <section class="caption" id="caption"><time></time><span class="text waiting">字幕はここに出ます</span></section>
+</div>
+<div class="corner sources" id="sources"></div>
+
+<script src="/static/dg.js"></script>
+<script>
+  const LIFT_SCALE_MM = 1900; // 昇降の全行程 1.8 m（ss の記録）に余白
+  const $ = (id) => document.getElementById(id);
+  const mapView = new DG.MapView($("map"));
+  let cameraOn = false;
+
+  function render(s) {
+    $("scene").className = "scene scene-" + s.scene.key + (["estop", "halted"].includes(s.scene.key) ? " blink" : "");
+    $("title").textContent = s.scene.title;
+    $("detail").textContent = s.scene.detail;
+
+    const st = Object.values(DG.panelStatus(s));
+    const done = st.filter((p) => p.status === "done").length;
+    $("progress").innerHTML = st.length ? `測定済み <b>${done}</b> / ${st.length} 面` : "";
+
+    mapView.update(s);
+    $("map-wait").hidden = !!(s.map || s.pose);
+
+    const wantCamera = s.camera && s.camera.configured;
+    if (wantCamera !== cameraOn) {
+      cameraOn = wantCamera;
+      $("camera").hidden = !cameraOn;
+      $("camera-img").src = cameraOn ? "/camera.mjpg" : "";
+    }
+
+    const lift = s.sources.lift.ok ? s.lift : null;
+    if (lift && lift.height_mm != null) {
+      $("lift-num").innerHTML = `${Math.round(lift.height_mm).toLocaleString()}<small>mm</small>`;
+      $("lift-fill").style.height = Math.min(100, (100 * lift.height_mm) / LIFT_SCALE_MM) + "%";
+      $("lift-dir").textContent = lift.dir === "up" ? "▲ 上昇中" : lift.dir === "down" ? "▼ 下降中" : "";
+    } else {
+      $("lift-num").innerHTML = '<span class="waiting" style="font-size:.5em">接続待ち</span>';
+      $("lift-fill").style.height = "0";
+      $("lift-dir").textContent = "";
+    }
+    DG.renderSources($("sources"), s);
+  }
+
+  function caption(ev) {
+    const root = $("caption");
+    root.replaceChildren(DG.el("time", null, DG.clock(ev.time)), DG.el("span", "text", ev.text));
+  }
+
+  DG.connect({
+    onSnapshot: render,
+    onEvent: caption,
+    onHistory: (evs) => evs.length && caption(evs[evs.length - 1]),
+  });
+</script>
+</body>
+</html>
