@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dg お立会の説明ビュー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap">
+<style>
+/* お立会の説明ビューのモックアップ（デザイン仕様書 Spec-design.md §4。デザイン担当）。
+   お客様が手元の端末で落ち着いて読む。白い地に黒い文字、色は 6 色だけ（非常停止の赤だけ例外。DG-D11）。
+   箱で囲まず、余白と細い線で区切る。左に言葉（いま・盤ごとの結果・出来事）、右に絵（カメラ・地図）。 */
+:root {
+  --font: "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+  /* 6 色（2026-12-03 ユーザー決定） */
+  --blue: #0785D5;      /* メインブルー: 済んだ・ロボット */
+  --blue-l: #91BDE8;    /* ライトブルー: これから（線） */
+  --blue-p: #D9EAF5;    /* ペールブルー: 済んだ盤の地・面 */
+  --orange: #FF823F;    /* アクセントオレンジ: いま（作業中・目的地） */
+  --bg: #FFFFFF;
+  --ink: #111111;
+  /* 例外 */
+  --red: #D7261E;       /* 非常停止・安全のための停止だけ */
+  /* 本文の黒を薄めたもの（灰: 待っている・届いていない・測れなかった） */
+  --ink-2: color-mix(in srgb, var(--ink) 64%, var(--bg));
+  --ink-3: color-mix(in srgb, var(--ink) 38%, var(--bg));
+  --rule: color-mix(in srgb, var(--ink) 11%, var(--bg));
+  --sc: var(--ink-3);   /* いまの場面の印の色 */
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 18px; line-height: 1.6;
+  -webkit-font-smoothing: antialiased; }
+h1, h2, p, ol, figure { margin: 0; }
+ol { list-style: none; padding: 0; }
+
+/* 画面のいちばん上の細い帯。止まったときだけ赤く太くなる */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: 4px; background: var(--blue); z-index: 20; transition: height .3s, background-color .3s; }
+body.stopped::before { height: 10px; background: var(--red); }
+
+.wrap { max-width: 1280px; height: 100vh; min-height: 640px; margin: 0 auto; padding: 0 32px 24px; display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px; column-gap: 40px;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-areas: "head head" "now side" "panels side" "log side"; }
+
+/* ── 見出しの行 ── */
+.head { grid-area: head; display: flex; align-items: center; justify-content: space-between; height: 72px; padding-top: 4px;
+  border-bottom: 1px solid var(--rule); }
+.head h1 { font-size: 18px; font-weight: 700; letter-spacing: .02em; }
+.head time { font-size: 20px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* ── いま ── */
+.now { grid-area: now; align-self: start; margin: 10px -20px 12px; padding: 18px 20px 20px; border-radius: 16px; transition: background-color .3s; }
+.now .lead { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; color: var(--ink-2); }
+.now .lead i { position: relative; width: 12px; height: 12px; border-radius: 50%; background: var(--sc); transition: background-color .3s; }
+.now.moving .lead i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--sc); animation: ring 1.8s ease-out infinite; }
+.now .title { font-size: 48px; font-weight: 700; line-height: 1.25; letter-spacing: .01em; margin-top: 10px; }
+.now .detail { font-size: 21px; color: var(--ink-2); margin-top: 8px; }
+.now .swap { animation: swap .3s ease-out both; }
+@keyframes swap { from { opacity: 0; transform: translateY(5px); } }
+@keyframes ring { from { transform: scale(1); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+.now.stopped { background: color-mix(in srgb, var(--red) 7%, var(--bg)); }
+.now.stopped .title { color: var(--red); }
+
+/* ── 区切りの見出し ── */
+.sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-top: 16px; margin-bottom: 14px; border-top: 1px solid var(--rule); }
+.sec-h h2 { font-size: 17px; font-weight: 700; }
+.sec-h .meta { font-size: 15px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* ── 盤ごとの結果（天面を上から見た図に、測る点） ── */
+.panels { grid-area: panels; padding-bottom: 20px; }
+.plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 20px; }
+.plist.many { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 16px; }
+.pn { display: grid; align-content: start; gap: 2px; min-width: 0; }
+.pn svg { width: 88px; height: 106px; overflow: visible; margin-bottom: 8px; }
+.plist.many svg { width: 72px; height: 87px; }
+.pn b { font-size: 19px; line-height: 1.3; }
+.pn .st { font-size: 16px; color: var(--ink-2); line-height: 1.4; }
+.pn.going .st, .pn.active .st, .pn.done .st, .pn.failed .st { color: var(--ink); font-weight: 700; }
+.pn .why { font-size: 15px; color: var(--ink-2); line-height: 1.45; margin-top: 2px; word-break: auto-phrase; }
+.face { fill: var(--bg); stroke: var(--blue-l); stroke-width: 1.5; }
+.pn.going .face, .pn.active .face { stroke: var(--orange); stroke-width: 3; }
+.pn.done .face { fill: var(--blue-p); stroke: var(--blue); stroke-width: 2; }
+.pn.failed .face { fill: url(#hatch); stroke: var(--ink-3); stroke-dasharray: 5 4; }
+.badge { display: none; }
+.pn.done .badge { display: inline; }
+.badge circle { fill: var(--blue); }
+.badge path { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.pt-todo { fill: var(--bg); stroke: var(--blue-l); stroke-width: 2; }
+.pn.failed .pt-todo { stroke: var(--ink-3); }
+.pt-done { fill: var(--blue); }
+.pt-active { fill: var(--orange); }
+.pt-ring { fill: none; stroke: var(--orange); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: ring 1.6s ease-out infinite; }
+.pt-miss { stroke: var(--ink-3); stroke-width: 2.5; stroke-linecap: round; }
+
+/* ── 出来事の記録 ── */
+.log { grid-area: log; min-height: 0; display: flex; flex-direction: column; }
+.log ol { flex: 1; min-height: 0; overflow: hidden; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+.log li { display: grid; grid-template-columns: 5.4em 1fr; gap: 16px; margin: 0 -10px; padding: 8px 10px; border-bottom: 1px solid var(--rule); font-size: 17px; border-radius: 6px; }
+.log li.new { animation: drop .3s ease-out both, flash 1.8s ease-out; }
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes flash { from { background: var(--blue-p); } to { background: transparent; } }
+.log time { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.log li.stop span { color: var(--red); font-weight: 700; }
+
+/* ── カメラと地図（小さく添える） ── */
+.side { grid-area: side; display: flex; flex-direction: column; gap: 30px; padding-top: 28px; min-height: 0; }
+.cam { grid-area: cam; }
+.map { grid-area: map; }
+.frame { position: relative; overflow: hidden; border-radius: 12px; }
+.cam .frame { aspect-ratio: 16 / 10; background: var(--ink); }
+.map .frame { aspect-ratio: 12 / 7; border-radius: 0; overflow: visible; }
+.frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+figcaption { font-size: 15px; color: var(--ink-2); margin-top: 8px; display: flex; justify-content: space-between; gap: 12px; }
+figcaption time { font-variant-numeric: tabular-nums; }
+.live { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; letter-spacing: .06em;
+  color: #fff; background: rgba(17, 17, 17, .55); padding: 3px 10px 3px 8px; border-radius: 999px; }
+.live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff; }
+.waiting { position: absolute; inset: 0; display: none; place-items: center; background: color-mix(in srgb, var(--ink) 6%, var(--bg)); color: var(--ink-2); font-size: 17px; font-weight: 700; }
+.off .waiting { display: grid; }
+.off canvas, .off .live, .off + figcaption time { visibility: hidden; }
+
+/* 縦（タブレットを縦に）: いま → 盤ごとの結果 → 地図と映像を横に 2 つ → 出来事の記録 */
+@media (max-aspect-ratio: 1/1), (max-width: 760px) {
+  .wrap { height: auto; min-height: 100vh; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px;
+    grid-template-rows: auto auto auto auto minmax(0, 1fr);
+    grid-template-areas: "head head" "now now" "panels panels" "map cam" "log log"; }
+  .side { display: contents; }
+  .cam, .map { margin: 0 0 26px; align-self: end; }
+  .log ol { max-height: 360px; }
+}
+@media (max-width: 520px) {
+  .wrap { padding: 0 18px 18px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "now" "panels" "cam" "map" "log"; }
+  .cam, .map { align-self: start; }
+  .now .title { font-size: 34px; }
+}
+
+/* ── モックアップだけの操作（本番には無い） ── */
+.mock { position: fixed; right: 12px; bottom: 12px; z-index: 30; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  max-width: calc(100vw - 24px); background: rgba(17, 17, 17, .9); border-radius: 10px; padding: 8px 10px; font-size: 13px; color: #d6d6d6;
+  opacity: .3; transition: opacity .3s; }
+.mock:hover, .mock:focus-within { opacity: 1; }
+.mock .tag { font: inherit; font-weight: 700; color: #fff; background: none; border: 0; padding: 4px 6px; cursor: default; }
+.mock button:not(.tag) { display: none; }
+.mock:hover button, .mock:focus-within button { display: inline-block; }
+.mock button { font: inherit; color: #f4f4f4; background: #2b2b2b; border: 1px solid #444; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.mock button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.mock button:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<!-- 測れなかった盤の地（斜線） -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="7" height="7" fill="#fff"/><line x1="0" y1="0" x2="0" y2="7" stroke="#d9d9d9" stroke-width="2.4"/></pattern></defs>
+</svg>
+
+<div class="wrap">
+  <header class="head"><h1>ロボットの動作の説明</h1><time id="clock">--:--</time></header>
+
+  <section class="now" id="now" aria-live="polite">
+    <p class="lead"><i></i>いま</p>
+    <h2 class="title" id="title">準備中</h2>
+    <p class="detail" id="detail">ロボットとの接続を待っています。</p>
+  </section>
+
+  <section class="panels">
+    <div class="sec-h"><h2>盤ごとの結果</h2><span class="meta" id="tally"></span></div>
+    <ol class="plist" id="plist"></ol>
+  </section>
+
+  <section class="log">
+    <div class="sec-h"><h2>出来事の記録</h2></div>
+    <ol id="log"></ol>
+  </section>
+
+  <aside class="side">
+  <figure class="cam">
+    <div class="frame" id="camBox">
+      <canvas id="cam"></canvas>
+      <span class="live">LIVE</span>
+      <div class="waiting">カメラ映像　接続待ち</div>
+    </div>
+    <figcaption><span>ロボットのカメラ</span><time id="camTime"></time></figcaption>
+  </figure>
+  <figure class="map">
+    <div class="frame" id="mapBox">
+      <canvas id="map"></canvas>
+      <div class="waiting">地図　接続待ち</div>
+    </div>
+    <figcaption><span>会場の地図</span></figcaption>
+  </figure>
+  </aside>
+</div>
+
+<div class="mock" role="group" aria-label="モックアップの操作">
+  <button class="tag" type="button">モックアップ</button>
+  <button id="bAuto" aria-pressed="true">お立会の筋書き</button>
+  <button id="bFive" aria-pressed="false">自律測定の例（5 点）</button>
+  <button id="bStop" aria-pressed="false">非常停止</button>
+  <button id="bCam" aria-pressed="false">カメラ接続待ち</button>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const hhmm = (d = new Date()) => d.toTimeString().slice(0, 5);
+const hhmmss = (d = new Date()) => d.toTimeString().slice(0, 8);
+const C = { blue: "#0785D5", blueL: "#91BDE8", blueP: "#D9EAF5", orange: "#FF823F", ink: "#111111", ink2: "#676767", ink3: "#a3a3a3", rule: "#e5e5e5" };
+
+/* ───────── いま（§4.3）: ロボットが動かしている=青・人が操作している=オレンジ・待っている=灰・止まっている=赤（§2.2） ───────── */
+const MARK = { work: "var(--blue)", human: "var(--orange)", wait: "var(--ink-3)", stop: "var(--red)" };
+let curTitle = "";
+function setScene(title, detail, kind = "work", log = true) {
+  if (title === curTitle) return;
+  curTitle = title;
+  const now = $("now");
+  now.style.setProperty("--sc", MARK[kind]);
+  now.classList.toggle("moving", kind === "work" || kind === "human");
+  now.classList.toggle("stopped", kind === "stop");
+  document.body.classList.toggle("stopped", kind === "stop");
+  for (const [id, txt] of [["title", title], ["detail", detail]]) {
+    const el = $(id); el.textContent = txt; el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap");
+  }
+  if (log) addLog(title, kind === "stop");
+}
+
+/* ───────── 出来事の記録（新しいものを上に） ───────── */
+function addLog(text, stop = false) {
+  const li = document.createElement("li");
+  li.className = "new" + (stop ? " stop" : "");
+  li.innerHTML = `<time>${hhmmss()}</time><span></span>`;
+  li.lastChild.textContent = text;
+  $("log").prepend(li);
+  while ($("log").children.length > 20) $("log").lastChild.remove();
+}
+
+/* ───────── 盤ごとの結果（§4.4） ───────── */
+// 天面を上から見た図。測る点: お立会 = 中央 1 点 ／ 自律 = 四隅（縁から内側）と中央の 5 点。
+const PT_CENTER = [[50, 57]];
+const PT_FIVE = [[27, 29], [73, 29], [50, 57], [27, 85], [73, 85]];
+function tile(p) {
+  const pts = p.points.map((st, i) => {
+    const [x, y] = (p.points.length === 1 ? PT_CENTER : PT_FIVE)[i];
+    if (st === "miss") return `<path class="pt-miss" d="M${x - 5} ${y - 5}l10 10M${x + 5} ${y - 5}l-10 10"/>`;
+    if (st === "active") return `<circle class="pt-ring" cx="${x}" cy="${y}" r="6"/><circle class="pt-active" cx="${x}" cy="${y}" r="6"/>`;
+    return `<circle class="pt-${st}" cx="${x}" cy="${y}" r="6"/>`;
+  }).join("");
+  return `<svg viewBox="0 0 100 120" role="img" aria-label="${p.name}の天面と測る点">
+      <rect class="face" x="5" y="5" width="90" height="104" rx="4"/>
+      ${pts}
+      <g class="badge" transform="translate(93 7)"><circle r="12"/><path d="M-5 0.5l3.4 3.4 6.6-7"/></g>
+    </svg>`;
+}
+const STATUS = { todo: "これから", going: "向かっています", active: "測定中", done: "測定済み", failed: "測れませんでした" };
+let panels = [];
+function renderPanels() {
+  $("plist").classList.toggle("many", panels.length > 5);   // 多いときは図を小さくする
+  $("plist").innerHTML = panels.map((p) => `
+    <li class="pn ${p.state}">
+      ${tile(p)}
+      <b>${p.name}</b>
+      <span class="st">${STATUS[p.state]}</span>
+      ${p.why ? `<span class="why">${p.why}</span>` : ""}
+    </li>`).join("");
+  const done = panels.filter((p) => p.state === "done").length, failed = panels.filter((p) => p.state === "failed").length;
+  $("tally").textContent = `測定済み ${done} / ${panels.length} 面` + (failed ? `・測れなかった盤 ${failed} 面` : "");
+}
+
+/* ───────── 地図（会場の偽の地図。メートル） ───────── */
+const MW = 12, MH = 7;
+const PN = { "盤 1": [3.4, 5.4], "盤 2": [5.0, 5.4], "盤 3": [6.6, 5.4], "盤 4": [8.2, 5.4], "盤 5": [9.8, 5.4] };
+const HOME = [1.4, 1.6];
+const robot = { x: HOME[0], y: HOME[1], yaw: 0, path: null, onArrive: null, dest: null };
+const mcv = $("map"), mc = mcv.getContext("2d");
+let ms = 1, mox = 0, moy = 0;
+function sizeCanvas(cv) { const r = cv.parentElement.getBoundingClientRect(); const dpr = Math.min(2, devicePixelRatio);
+  cv.width = r.width * dpr; cv.height = r.height * dpr; return dpr; }
+function sizeMap() { const dpr = sizeCanvas(mcv); mc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = mcv.width / dpr, h = mcv.height / dpr; ms = Math.min((w - 2) / MW, (h - 2) / MH); mox = (w - MW * ms) / 2; moy = (h - MH * ms) / 2; }
+const P = (x, y) => [mox + x * ms, moy + (MH - y) * ms];
+function drawMap() {
+  mc.save(); mc.setTransform(1, 0, 0, 1, 0, 0); mc.clearRect(0, 0, mcv.width, mcv.height); mc.restore();
+  // 床
+  const [x0, y0] = P(0, MH);
+  mc.fillStyle = "#f2f8fc"; mc.strokeStyle = C.blueL; mc.lineWidth = 1.5;
+  mc.beginPath(); mc.roundRect(x0, y0, MW * ms, MH * ms, 10); mc.fill(); mc.stroke();
+  mc.font = "12px 'BIZ UDPGothic', sans-serif"; mc.textAlign = "center";
+  // 待機場所
+  const [hx, hy] = P(...HOME); mc.setLineDash([3, 3]); mc.strokeStyle = C.blueL; mc.beginPath(); mc.arc(hx, hy, .5 * ms, 0, 7); mc.stroke(); mc.setLineDash([]);
+  mc.fillStyle = C.ink2; mc.fillText("待機場所", hx, hy + .5 * ms + 14);
+  // 盤
+  for (const { name, state: st } of panels) {
+    const [px, py] = PN[name];
+    const [rx, ry] = P(px - .35, py + .43), rw = .7 * ms, rh = .86 * ms;
+    const now = st === "going" || st === "active";
+    mc.fillStyle = st === "done" ? C.blueP : "#ffffff"; mc.fillRect(rx, ry, rw, rh);
+    mc.strokeStyle = st === "done" ? C.blue : now ? C.orange : st === "failed" ? C.ink3 : C.blueL;
+    mc.lineWidth = now ? 2.5 : 1.5; mc.setLineDash(st === "failed" ? [3, 3] : []); mc.strokeRect(rx, ry, rw, rh); mc.setLineDash([]);
+    mc.fillStyle = now ? C.ink : C.ink2; mc.fillText(name, rx + rw / 2, ry - 6);
+  }
+  // これから走る道と目的地
+  if (robot.path) {
+    mc.strokeStyle = C.orange; mc.lineWidth = 2; mc.setLineDash([5, 5]); mc.beginPath();
+    mc.moveTo(...P(robot.x, robot.y)); robot.path.slice(1).forEach((q) => mc.lineTo(...P(...q))); mc.stroke(); mc.setLineDash([]);
+  }
+  if (robot.dest) { const [gx, gy] = P(...robot.dest); mc.strokeStyle = C.orange; mc.lineWidth = 2.5; mc.beginPath(); mc.arc(gx, gy, 8, 0, 7); mc.stroke(); }
+  // ロボット（0.55 m 角・向きの三角）
+  const [rx, ry] = P(robot.x, robot.y); const s = Math.max(14, .55 * ms);
+  mc.save(); mc.translate(rx, ry); mc.rotate(-robot.yaw);
+  mc.fillStyle = C.blue; mc.beginPath(); mc.roundRect(-s / 2, -s / 2, s, s, 3); mc.fill();
+  mc.fillStyle = "#fff"; mc.beginPath(); mc.moveTo(s * .3, 0); mc.lineTo(-s * .16, -s * .22); mc.lineTo(-s * .16, s * .22); mc.closePath(); mc.fill();
+  mc.restore();
+}
+function goTo(dest, cb) {
+  const [tx, ty] = dest === "home" ? HOME : [PN[dest][0], PN[dest][1] - 1.0];
+  robot.path = [[robot.x, robot.y], [robot.x, 3.2], [tx, 3.2], [tx, ty]];
+  robot.dest = [tx, ty]; robot.onArrive = cb;
+}
+function stepRobot(dt) {
+  if (!robot.path || stopped) return;
+  let move = 0.8 * dt;
+  while (move > 0 && robot.path) {
+    const b = robot.path[1];
+    if (!b) { robot.path = null; robot.dest = null; const cb = robot.onArrive; robot.onArrive = null; cb && cb(); break; }
+    const d = Math.hypot(b[0] - robot.x, b[1] - robot.y);
+    if (d > 1e-3) robot.yaw = Math.atan2(b[1] - robot.y, b[0] - robot.x);
+    if (move >= d) { robot.x = b[0]; robot.y = b[1]; robot.path.shift(); move -= d; }
+    else { robot.x += (b[0] - robot.x) / d * move; robot.y += (b[1] - robot.y) / d * move; move = 0; }
+  }
+}
+
+/* ───────── カメラ映像（偽。盤の上を見下ろす絵） ───────── */
+const ccv = $("cam"), cc = ccv.getContext("2d");
+let camYaw = 0, camYawTarget = 0, camUp = 0, camUpTarget = 0;
+function sizeCam() { const dpr = sizeCanvas(ccv); cc.setTransform(dpr, 0, 0, dpr, 0, 0); }
+function drawCam() {
+  const dpr = Math.min(2, devicePixelRatio), w = ccv.width / dpr, h = ccv.height / dpr;
+  const g = cc.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#3b3e41"); g.addColorStop(1, "#1e2022");
+  cc.fillStyle = g; cc.fillRect(0, 0, w, h);
+  const horizon = h * (.62 - camUp * .32);
+  for (let i = -4; i < 5; i++) {
+    const cx = w / 2 + (i * w * .36) - camYaw * 4, pw = w * .27, top = horizon, pd = h * .2 * (.6 + camUp * .6);
+    cc.fillStyle = "#a7abae"; cc.beginPath(); cc.moveTo(cx - pw / 2, top + pd); cc.lineTo(cx + pw / 2, top + pd); cc.lineTo(cx + pw * .42, top); cc.lineTo(cx - pw * .42, top); cc.closePath(); cc.fill();
+    cc.fillStyle = "#6b6f72"; cc.fillRect(cx - pw / 2, top + pd, pw, h);
+  }
+  const v = cc.createRadialGradient(w / 2, h / 2, h * .3, w / 2, h / 2, w * .7); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.5)");
+  cc.fillStyle = v; cc.fillRect(0, 0, w, h);
+}
+
+/* ───────── 筋書き（お立会試験。盤の前で天面の中央 1 点を測る） ───────── */
+let stopped = false, demo = true, timers = [];
+const at = (ms, fn) => timers.push(setTimeout(() => demo && !stopped && fn(), ms));
+function clearDemo() { timers.forEach(clearTimeout); timers = []; }
+const pn = (name) => panels.find((p) => p.name === name);
+function resetPanels() {
+  panels = ["盤 1", "盤 2", "盤 3", "盤 4"].map((name) => ({ name, state: "todo", points: ["todo"] }));
+  renderPanels();
+}
+function visit(name, ok, next) {
+  const p = pn(name);
+  p.state = "going"; renderPanels();
+  setScene(`${name} へ向かっています`, "前日に作った地図をたよりに、盤の前まで自分で走ります。");
+  goTo(name, () => {
+    setScene(`${name} の前に着きました`, "盤の前で止まり、次の作業を待っています。", "wait");
+    at(2500, () => { camUpTarget = 1; camYawTarget = -20; setScene("カメラで盤の上を見ています", "人が画面でカメラを動かし、盤の上を確かめています。", "human"); });
+    at(6000, () => { camYawTarget = 18; });
+    at(8000, () => { p.state = "active"; renderPanels(); camYawTarget = 0;
+      setScene("配電盤を探しています", "カメラを回して、天板の四隅にある吊り金具を探しています。"); });
+    if (ok) {
+      at(11500, () => setScene("配置を計算しています", "見つけた金具から、盤の位置と向きを割り出しています。"));
+      at(14000, () => { p.points = ["active"]; renderPanels(); setScene(`${name} を測定しています`, "測定器を盤の天面に垂直に押し当てます。"); });
+      at(19500, () => { p.state = "done"; p.points = ["done"]; renderPanels(); camUpTarget = 0; addLog(`${name} の測定が終わりました`); });
+      at(21500, next);
+    } else {
+      at(13000, () => { p.state = "failed"; p.why = "天面が見つかりませんでした"; renderPanels(); camUpTarget = 0;
+        addLog(`${name} は今回は測れませんでした。天面が見つかりませんでした`); });
+      at(15000, next);
+    }
+  });
+}
+function runDemo() {
+  clearDemo(); stopped = false; resetPanels();
+  robot.x = HOME[0]; robot.y = HOME[1]; robot.yaw = 0; robot.path = null; robot.dest = null;
+  $("log").innerHTML = "";
+  addLog("ロボットとつながりました");
+  setScene("待機中", "次の指示を待っています。", "wait");
+  at(3000, () => visit("盤 1", true, () => visit("盤 2", false, () => visit("盤 3", true, () => {
+    setScene("待機場所へ戻っています", "決めておいた待機場所まで、自分で走ります。");
+    goTo("home", () => { setScene("待機中", "次の指示を待っています。", "wait"); at(6000, runDemo); });
+  }))));
+}
+
+/* 自律測定の例（5 点。静止した見本） */
+function showFive() {
+  clearDemo(); demo = false; $("bAuto").setAttribute("aria-pressed", "false");
+  robot.path = null; robot.dest = null;
+  panels = [
+    { name: "盤 1", state: "done", points: ["done", "done", "done", "done", "done"] },
+    { name: "盤 2", state: "done", points: ["done", "done", "done", "miss", "miss"] },
+    { name: "盤 3", state: "active", points: ["done", "done", "active", "todo", "todo"] },
+    { name: "盤 4", state: "todo", points: ["todo", "todo", "todo", "todo", "todo"] },
+    { name: "盤 5", state: "failed", points: ["todo", "todo", "todo", "todo", "todo"], why: "通れる道が見つかりませんでした" },
+  ];
+  renderPanels();
+  setScene("盤 3 を測定しています", "測定器を盤の天面に垂直に押し当てます。");
+}
+
+/* モックアップの操作 */
+$("bAuto").onclick = () => { demo = true; $("bAuto").setAttribute("aria-pressed", "true"); $("bFive").setAttribute("aria-pressed", "false"); curTitle = ""; runDemo(); };
+$("bFive").onclick = () => { $("bFive").setAttribute("aria-pressed", "true"); showFive(); };
+$("bStop").onclick = () => {
+  stopped = !stopped; $("bStop").setAttribute("aria-pressed", stopped);
+  if (stopped) { clearDemo(); setScene("非常停止中", "非常停止ボタンで止めています。", "stop"); }
+  else { demo = true; $("bAuto").setAttribute("aria-pressed", "true"); curTitle = ""; runDemo(); }
+};
+$("bCam").onclick = () => { const off = $("camBox").classList.toggle("off"); $("bCam").setAttribute("aria-pressed", off); };
+
+/* ───────── ループ ───────── */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  stepRobot(dt);
+  camYaw += Math.max(-20 * dt, Math.min(20 * dt, camYawTarget - camYaw));
+  camUp += Math.max(-.4 * dt, Math.min(.4 * dt, camUpTarget - camUp));
+  drawMap(); drawCam();
+  $("clock").textContent = hhmm(); $("camTime").textContent = hhmmss();
+  requestAnimationFrame(frame);
+}
+function resize() { sizeMap(); sizeCam(); }
+addEventListener("resize", resize);
+document.fonts.ready.then(() => {
+  resize(); runDemo(); requestAnimationFrame(frame);
+  // 見本の状態を URL で開く: guide.html#five（自律測定の例）／#stop（非常停止）／#nocam（カメラ接続待ち）
+  if (location.hash === "#five") $("bFive").click();
+  if (location.hash === "#stop") setTimeout(() => $("bStop").click(), 16000);
+  if (location.hash === "#nocam") $("bCam").click();
+});
+</script>
+</body>
+</html>

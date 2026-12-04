@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dg 字幕・実況テロップ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=IBM+Plex+Sans:wght@500&display=swap">
+<style>
+/* 字幕・実況テロップのモックアップ（デザイン仕様書 Spec-design.md §5。デザイン担当）。
+   1280×360 の帯を幅に合わせて縮める。見え方は「地あり」（本文の黒を透かした板）と「透明」（縁取り文字）の 2 つ。
+   書式と色は実演発表ビューの映像の上の札（LIVE・「画像認識が自動で動かしています」）に合わせる（§2.2 の色。非常停止の赤だけ例外）。
+   行数は 1〜3（既定 2）。新しい文がいちばん下に入り、古い文は上へ押し上げられて薄くなる。 */
+:root {
+  --font: "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+  --num: "IBM Plex Sans", "BIZ UDPGothic", sans-serif;   /* 時刻だけ */
+  --blue: #0785D5;
+  --orange: #FF823F;
+  --ink: #111111;
+  --red: #D7261E;       /* 非常停止・安全のための停止だけ（例外） */
+  --plate: rgba(17, 17, 17, .66);   /* 映像の上の札と同じ */
+  --ease: cubic-bezier(.7, 0, .2, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; background: #e9eef2; }
+
+/* 見本の背景（本番には無い。重ねたときの見え方を確かめるため） */
+body.bg-video { background: var(--ink); }
+body.bg-check { background: repeating-conic-gradient(#d4d4d4 0 25%, #f4f4f4 0 50%) 0 0 / 32px 32px; }
+#sample { position: fixed; inset: 0; width: 100%; height: 100%; display: none; }
+body.bg-video #sample { display: block; }
+
+/* 帯（1280×360 固定。JS で縮める） */
+#fit { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; }
+#band { width: 1280px; height: 360px; position: relative; transform-origin: bottom center; flex: none; }
+.lines { position: absolute; left: 40px; right: 40px; bottom: 34px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px;
+  padding: 16px 28px 16px 40px; border-radius: 10px; background: var(--plate); }   /* 左は赤の印の分だけ広く */
+.transparent .lines { background: none; padding: 0 6px 0 28px; }
+.line { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 22px; min-width: 0;
+  transition: opacity .5s, transform .5s var(--ease); }
+.line time { font-family: var(--num); font-weight: 500; font-size: 24px; letter-spacing: .02em; color: rgba(255, 255, 255, .72);
+  font-variant-numeric: tabular-nums; display: flex; align-items: center; position: relative; }
+/* 赤の印は時刻の左の余白に出す（印があっても無くても、時刻と文の左端がそろうように） */
+.line time i { position: absolute; right: calc(100% + 8px); width: 13px; height: 13px; border-radius: 50%; background: var(--red); display: none; }
+.line.stop time i { display: inline-block; }
+.line .t { font-size: 34px; font-weight: 700; color: #fff; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line.old { opacity: .55; }
+.line.old .t { font-weight: 400; }
+.line.new .t { animation: wipe .6s var(--ease) both; }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); transform: translateX(-12px); } to { clip-path: inset(0 0 0 0); } }
+/* 透明: 板の代わりに本文の黒の縁取りで、映像の上でも読めるようにする */
+.transparent .line .t, .transparent .line time {
+  text-shadow: 0 0 2px var(--ink), 0 0 2px var(--ink), 2px 2px 0 rgba(17,17,17,.85), -2px 2px 0 rgba(17,17,17,.85), 2px -2px 0 rgba(17,17,17,.85), -2px -2px 0 rgba(17,17,17,.85), 0 3px 10px rgba(17,17,17,.6); }
+.transparent .line time { color: rgba(255, 255, 255, .9); }
+.transparent .line.old { opacity: .75; }
+
+/* ── モックアップだけの操作（本番には無い。ほかの画面と同じ） ── */
+.mock { position: fixed; left: 12px; top: 12px; z-index: 10; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  max-width: calc(100vw - 24px); background: rgba(17, 17, 17, .9); border-radius: 10px; padding: 8px 10px;
+  font: 13px var(--font); color: #d6d6d6; opacity: .3; transition: opacity .3s; }
+.mock:hover, .mock:focus-within { opacity: 1; }
+.mock .tag { font: inherit; font-weight: 700; color: #fff; background: none; border: 0; padding: 4px 6px; cursor: default; }
+.mock span, .mock button:not(.tag) { display: none; }
+.mock:hover span, .mock:focus-within span, .mock:hover button, .mock:focus-within button { display: inline-block; }
+.mock span { margin: 0 2px 0 8px; }
+.mock button { font: inherit; color: #f4f4f4; background: #2b2b2b; border: 1px solid #444; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.mock button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.mock button:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .line, .line.new .t { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body class="bg-video">
+<canvas id="sample" aria-hidden="true"></canvas>
+
+<div id="fit"><div id="band"><div class="lines" id="lines" aria-live="polite"></div></div></div>
+
+<div class="mock" role="group" aria-label="モックアップの操作">
+  <button class="tag" type="button">モックアップ</button>
+  <span>見え方</span><button data-look="plate" aria-pressed="true">地あり</button><button data-look="transparent" aria-pressed="false">透明</button>
+  <span>行数</span><button data-n="1" aria-pressed="false">1</button><button data-n="2" aria-pressed="true">2</button><button data-n="3" aria-pressed="false">3</button>
+  <span>背景の見本</span><button data-bg="video" aria-pressed="true">映像</button><button data-bg="check" aria-pressed="false">市松</button><button data-bg="none" aria-pressed="false">なし</button>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* 帯を幅に合わせる */
+function fit() { $("band").style.transform = `scale(${Math.min(1, innerWidth / 1280)})`; drawSample(); }
+addEventListener("resize", fit);
+
+/* 字幕の文（デザイン仕様書 §5 の表。場面の題は §2.1） */
+const SCRIPT = [
+  ["ロボットとつながりました"],
+  ["盤 1 へ向かっています"],
+  ["盤 1 の前に着きました"],
+  ["カメラで盤の上を見ています"],
+  ["配電盤を探しています"],
+  ["盤を 3 面見つけました"],
+  ["盤 1 を測定しています"],
+  ["盤 1 の測定が終わりました"],
+  ["非常停止中", true],
+  ["盤 2 へ向かっています"],
+  ["盤 2 は今回は測れませんでした。天面が見つかりませんでした"],
+  ["待機場所へ戻っています"],
+];
+let n = 2, i = 0;
+const shown = [];   // 直近の文（新しいものが最後）
+function push(text, stop) {
+  shown.push({ text, stop, at: new Date() });
+  while (shown.length > 3) shown.shift();
+  render(true);
+}
+function render(isNew) {
+  const box = $("lines");
+  const list = shown.slice(-n);
+  box.innerHTML = list.map((l, k) => {
+    const last = k === list.length - 1;
+    return `<div class="line${last ? (isNew ? " new" : "") : " old"}${l.stop ? " stop" : ""}">
+      <time><i></i>${l.at.toTimeString().slice(0, 5)}</time><span class="t"></span></div>`;
+  }).join("");
+  [...box.querySelectorAll(".t")].forEach((el, k) => { el.textContent = list[k].text; });
+}
+function next() { const [t, stop] = SCRIPT[i % SCRIPT.length]; i++; push(t, !!stop); }
+
+/* 見本の映像（盤の天面を見下ろす偽の絵。本番には無い） */
+const cv = $("sample"), cx = cv.getContext("2d");
+function drawSample() {
+  cv.width = innerWidth; cv.height = innerHeight;
+  const w = cv.width, h = cv.height;
+  const g = cx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#2d3134"); g.addColorStop(.42, "#3c4043"); g.addColorStop(1, "#232628");   // 実演発表ビューの映像と同じ色
+  cx.fillStyle = g; cx.fillRect(0, 0, w, h);
+  const hor = h * .42;
+  for (let k = -4; k < 5; k++) {
+    const c = w / 2 + k * w * .3, pw = w * .22, pd = h * .16;
+    cx.fillStyle = "#8d9397"; cx.beginPath(); cx.moveTo(c - pw / 2, hor + pd); cx.lineTo(c + pw / 2, hor + pd); cx.lineTo(c + pw * .42, hor); cx.lineTo(c - pw * .42, hor); cx.closePath(); cx.fill();
+    cx.fillStyle = "#5e6468"; cx.fillRect(c - pw / 2, hor + pd, pw, h);
+  }
+}
+
+/* モックアップの操作 */
+function press(sel, btn) { document.querySelectorAll(sel).forEach((b) => b.setAttribute("aria-pressed", b === btn)); }
+document.querySelectorAll("[data-look]").forEach((b) => b.onclick = () => { press("[data-look]", b); $("band").classList.toggle("transparent", b.dataset.look === "transparent"); });
+document.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => { press("[data-n]", b); n = Number(b.dataset.n); render(false); });
+document.querySelectorAll("[data-bg]").forEach((b) => b.onclick = () => { press("[data-bg]", b);
+  document.body.classList.toggle("bg-video", b.dataset.bg === "video"); document.body.classList.toggle("bg-check", b.dataset.bg === "check"); });
+// 見本の状態を URL で開く: caption.html#transparent ／ #lines3
+if (location.hash.includes("transparent")) document.querySelector('[data-look="transparent"]').click();
+const m = location.hash.match(/lines(\d)/); if (m) document.querySelector(`[data-n="${m[1]}"]`).click();
+
+document.fonts.ready.then(() => { fit(); next(); next(); setInterval(next, 3500); });
+</script>
+</body>
+</html>
