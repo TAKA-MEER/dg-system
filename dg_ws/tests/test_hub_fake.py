@@ -176,3 +176,20 @@ def test_quiet_scene_waits_after_human_operation_but_not_estop():
     hub.tick()
     hub.update("robot", {"mode": "ESTOP", "prev_mode": "AT_PANEL", "estop": True})
     assert hub.tick()[0]["scene"]["key"] == "estop"        # 非常停止はすぐ
+
+
+def test_values_from_before_outage_wait_for_new_ones():
+    """th を起こし直した直後、前のモード（盤へ向かっている）を新しく見せない（spec DG-P3。2026-12-10 th の sim で見た）。"""
+    clock = Clock()
+    hub = Hub(stale_s=3.0, scene_settle_s=0.0, clock=clock)
+    hub.update("robot", {"mode": "PANEL_NAV", "state": "BLOCKED"})
+    assert hub.tick()[0]["scene"]["key"] == "panel_nav"
+    clock.t += 5.0
+    assert hub.tick()[0]["scene"]["key"] == "offline"
+    hub.update("pose", {"x": 0.0, "y": 0.0, "yaw": 0.0})  # 起こし直した th から位置だけ先に届く
+    snap, _ = hub.tick()
+    assert snap["sources"]["th"]["ok"] and snap["scene"]["key"] == "offline"
+    assert snap["robot"]["mode"] == "PANEL_NAV"  # 古い値は消さない（表示が「古い」と出せるように）
+    hub.update("robot", {"mode": "IDLE", "state": "NONE"})
+    clock.t += 0.1
+    assert hub.tick()[0]["scene"]["key"] == "idle"

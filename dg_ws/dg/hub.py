@@ -49,6 +49,10 @@ class Hub:
         self.clock = clock
         self.state: Dict[str, Any] = {k: None for k in SECTION_SOURCE}
         self.last_seen: Dict[str, Optional[float]] = {s: None for s in SOURCES}
+        # 区分ごとの最後の更新と、情報源が途切れる前の最後の時刻。途切れる前の値は、
+        # 相手が戻っても新しく届くまで使わない（th を起こし直した直後に前のモードが出ないように。spec DG-P3）
+        self.sec_seen: Dict[str, float] = {}
+        self._lost: Dict[str, float] = {}
         self.map_png: Optional[bytes] = None
         self.camera_configured = False  # 映像の枠を出すか（鮮度は見ている表示がいるときだけ動く）
         self.narrator = Narrator(scene_settle_s, repeat_guard_s)
@@ -65,6 +69,7 @@ class Hub:
         if section not in SECTION_SOURCE:
             raise KeyError(section)
         self.state[section] = value
+        self.sec_seen[section] = self.clock()
         self.touch(SECTION_SOURCE[section])
 
     def update_map(self, meta: Dict[str, Any], png: bytes) -> None:
@@ -90,13 +95,17 @@ class Hub:
     def _build(self, now: float) -> tuple:
         sources = self.freshness(now)
         fresh = {s: v["ok"] for s, v in sources.items()}
+        for s, ok in fresh.items():
+            if not ok and self.last_seen[s] is not None:
+                self._lost[s] = self.last_seen[s]
+        current = {k: v for k, v in self.state.items() if k in NO_FRESHNESS or self._current(k)}
         def live(sec):  # 古い区分は無いものとして判定する（spec DG-P3）
-            return self.state.get(sec) if fresh.get(SECTION_SOURCE[sec], False) else None
+            return current.get(sec) if fresh.get(SECTION_SOURCE[sec], False) else None
 
         goal = resolve_goal(live("robot"), live("measure"), live("pins"), live("effect_goal"),
                             live("summon_goal"), live("route"), live("pose"), self.goal_match_m,
                             live("panel_goal"))
-        scene = self._hold_quiet(now, decide(self.state, fresh, goal))
+        scene = self._hold_quiet(now, decide(current, fresh, goal))
         face, basis = self._face.step(now, decide_face(now, live("screens"), live("lift"), live("camera_pose"),
                                                        live("measure"), self.screen_active_window_s))
         stage = self._stage = stage_view(scene["key"], face, live("robot"), live("lift"), live("camera_pose"),
@@ -116,7 +125,11 @@ class Hub:
             "results": _label_results(self.state.get("results")),
             "camera": {"configured": self.camera_configured},
         }
-        return snap, fresh
+        return snap, fresh, current
+
+    def _current(self, sec: str) -> bool:
+        lost = self._lost.get(SECTION_SOURCE[sec])
+        return lost is None or self.sec_seen.get(sec, float("-inf")) > lost
 
     def _hold_quiet(self, now: float, scene: Dict[str, Any]) -> Dict[str, Any]:
         shown = self._shown_scene
@@ -132,9 +145,9 @@ class Hub:
     def tick(self) -> tuple:
         """(snapshot, 新しい字幕の一覧) を返す。字幕の判定を 1 歩進める。"""
         now = self.clock()
-        snap, fresh = self._build(now)
+        snap, fresh, current = self._build(now)
         events = []
-        for e in self.narrator.step(now, snap["scene"], self.state, fresh):
+        for e in self.narrator.step(now, snap["scene"], current, fresh):
             self._event_id += 1
             ev = {"t": "event", "id": self._event_id, "time": round(now, 1), **e}
             self.history.append(ev)
@@ -152,7 +165,7 @@ class Hub:
         self._subscribers.discard(q)
 
     def hello_messages(self) -> List[str]:
-        snap, _ = self._build(self.clock())
+        snap = self._build(self.clock())[0]
         return [self._wrap_snapshot(snap), json.dumps({"t": "history", "events": list(self.history)}, ensure_ascii=False)]
 
     def _wrap_snapshot(self, snap: Dict[str, Any]) -> str:

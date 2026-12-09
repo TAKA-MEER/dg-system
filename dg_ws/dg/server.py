@@ -95,7 +95,7 @@ async def map_handler(request: web.Request) -> web.Response:
 
 async def state_handler(request: web.Request) -> web.Response:
     hub: Hub = request.app[HUB_KEY]
-    snap, _ = hub._build(hub.clock())
+    snap = hub._build(hub.clock())[0]
     return web.json_response(snap, dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
 
