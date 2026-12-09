@@ -48,7 +48,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 .lead i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--scene); animation: ring 1.8s ease-out infinite; }
 @keyframes ring { from { transform: scale(1); opacity: .8; } to { transform: scale(2.8); opacity: 0; } }
 .title { font-size: 72px; font-weight: 700; line-height: 1.15; letter-spacing: .02em; margin-top: 8px; min-height: 1.15em; position: relative; transition: color .4s; white-space: nowrap; }   /* 折り返さない。収まらないときは字を小さくする（setScene） */
-.title .ch { display: inline-block; animation: chIn .6s var(--ease) both; }
+.title .ch { display: inline-block; white-space: pre; animation: chIn .6s var(--ease) both; }   /* 空白だけの箱も幅を持つ（「盤 2」が「盤2」に詰まらない） */
 .title .old { position: absolute; left: 0; top: 0; right: 0; }
 .title .old .ch { animation: chOut .35s var(--ease) both; }
 @keyframes chIn { from { transform: translateY(60%); filter: blur(5px); opacity: 0; } }
@@ -194,7 +194,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
   <div class="mv card map" id="mapCard">
     <canvas id="map"></canvas>
     <div class="name">会場の地図</div>
-    <div class="legend"><span><i id="legMe" style="background:var(--blue)"></i>ロボット</span><span id="legDest"><i class="ring"></i>目的地</span><span><i style="background:var(--blue-p);border:2px solid var(--blue-l)"></i>配電盤</span></div>
+    <div class="legend"><span><i id="legMe" style="background:var(--blue)"></i>ロボット</span><span id="legDest"><i class="ring"></i>目的地</span><span><i style="background:var(--blue-p);border:2px solid var(--blue-l);border-radius:50%"></i>盤の前</span></div>
   </div>
   <div class="mv card feed" id="feedCard">
     <canvas id="feed"></canvas>
@@ -399,7 +399,7 @@ function updateRope() {
 const PANELS = [
   { id: "盤 1", x: 4.2, y: 6.6 }, { id: "盤 2", x: 5.6, y: 6.6 }, { id: "盤 3", x: 7.0, y: 6.6 },
   { id: "盤 4", x: 10.4, y: 6.6 }, { id: "盤 5", x: 11.8, y: 6.6 }, { id: "盤 6", x: 13.2, y: 6.6 },
-  { id: "盤 7", x: 9.0, y: 2.0 }, { id: "盤 8", x: 10.4, y: 2.0 },
+  { id: "盤 7", x: 9.0, y: 2.6 }, { id: "盤 8", x: 10.4, y: 2.6 },
 ];
 const FLOOR = [[.4, .4], [15.6, .4], [15.6, 8.6], [8.4, 8.6], [8.4, 7.9], [.4, 7.9]];
 const HOME = { x: 1.6, y: 2.0 };
@@ -578,9 +578,8 @@ function buildTag(name) {
       <div><div class="k">上下の向き</div><div class="v"><span class="odo" id="tB"></span><small class="deg">°</small></div></div></div><div class="note" id="tNote"></div>`;
     odoA = makeOdo($("tA"), 3, { sign: true }); odoB = makeOdo($("tB"), 2, { sign: true });
   } else {
-    b.innerHTML = `<div class="row"><div><div class="k">腕の角度</div><div class="v"><span class="odo" id="tA"></span><small class="deg">°</small></div></div>
-      <div><div class="k">測定器の押し出し</div><div class="v"><span class="odo" id="tB"></span><small>mm</small></div></div></div>`;
-    odoA = makeOdo($("tA"), 2); odoB = makeOdo($("tB"), 3);
+    b.innerHTML = `<div class="row"><div><div class="k">測定の腕</div><div class="v"><b id="tArm"></b></div></div></div>`;   // 腕は「起きている／たたんである」しか分からない（角度・押し出しは出さない）
+    odoA = null; odoB = null;
   }
 }
 function renderTag(t) {
@@ -615,8 +614,8 @@ function renderTag(t) {
     const d = (JT.mid + JT.up) - lift(), n = $("tNote"); if (n) n.textContent = Math.abs(d) > 5 ? (d > 0 ? "▲ 上昇中" : "▼ 下降中") : "";
   } else if (name === "camera") {
     odoA && odoA(J.yaw); odoB && odoB(J.pitch);
-    const n = $("tNote"); if (n) n.textContent = S.searching ? "吊り金具を探しています" : S.calc ? "見つけた金具 4 か所" : "";
-  } else if (name === "arm") { odoA && odoA(J.arm); odoB && odoB(J.tip); }
+    const n = $("tNote"); if (n) n.textContent = S.searching ? "吊り金具を探しています" : S.calc ? "配置を計算しています" : "";   // 見つけた金具の数は分からないので出さない
+  } else if (name === "arm") { const a = $("tArm"), w = JT.arm > 45 ? "起きている" : "たたんである"; if (a && a.textContent !== w) a.textContent = w; }
 }
 
 /* ───────── 転がる数字（第 1 案と同じ） ───────── */
@@ -685,7 +684,7 @@ function drawFeed(t) {
     c.strokeStyle = C.blueL; c.lineWidth = 3; c.setLineDash([14, 9]); c.lineDashOffset = -t / 25; c.strokeRect(bx - bw / 2, by - 20, bw, bh); c.setLineDash([]);
     c.fillStyle = C.blueL; c.font = "700 22px 'BIZ UDPGothic', sans-serif"; c.textAlign = "left"; c.fillText("探しています", bx - bw / 2, by - 30);
   }
-  if (S.calc && corners.length === 4) {
+  if (false && S.calc && corners.length === 4) {   // 金具の四隅の線は出さない（金具の位置は分からない）
     c.strokeStyle = C.blueL; c.lineWidth = 3; c.beginPath(); c.globalAlpha = clamp(S.calc, 0, 1);
     [0, 1, 3, 2, 0].forEach((j, i) => { const [x, y] = corners[j]; i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); c.globalAlpha = 1;
     for (const [x, y] of corners) { c.beginPath(); c.arc(x, y, 14, 0, 7); c.stroke(); }
@@ -780,12 +779,12 @@ function drawMap(t) {
   const c = mctx; c.drawImage(mapImg, 0, 0);
   const fs = Math.round(clamp(mapScale * .42, 12, 19)), showName = mapScale > 20;
   c.textAlign = "center";
-  for (const p of PANELS) {
-    const [px, py] = P(p.x - .35, p.y + .43), isDest = !S.manual && S.dest === p.id && !S.done.has(p.id), done = S.done.has(p.id), pw = .7 * mapScale, ph = .86 * mapScale;
-    c.fillStyle = isDest ? rgba(C.orange, .16) : C.blueP; c.fillRect(px, py, pw, ph);
-    c.strokeStyle = isDest ? C.orange : done ? C.blue : C.blueL; c.lineWidth = isDest || done ? 3 : 2; c.strokeRect(px, py, pw, ph);
+  for (const p of PANELS) {   // 盤そのものの位置は分からない。盤の前で止まる位置（登録した位置）に、機体の印より大きい輪を描く
+    const [px, py] = P(...stand(p.id)), isDest = !S.manual && S.dest === p.id && !S.done.has(p.id), done = S.done.has(p.id), r = Math.max(13, .45 * mapScale);
+    c.fillStyle = isDest ? rgba(C.orange, .16) : C.blueP; c.beginPath(); c.arc(px, py, r, 0, 7); c.fill();
+    c.strokeStyle = isDest ? C.orange : done ? C.blue : C.blueL; c.lineWidth = isDest || done ? 3 : 2; c.stroke();
     c.fillStyle = isDest ? C.ink : rgba(C.ink, .55); c.font = `${isDest ? 700 : 400} ${fs}px 'BIZ UDPGothic', sans-serif`;
-    if (showName) c.fillText(p.id, px + pw / 2, py - 7);
+    if (showName) c.fillText(p.id, px, py - r - 7);
   }
   { const [hx, hy] = P(HOME.x, HOME.y); c.strokeStyle = rgba(C.ink, .35); c.setLineDash([5, 5]); c.lineWidth = 2;
     c.beginPath(); c.arc(hx, hy, .45 * mapScale, 0, 7); c.stroke(); c.setLineDash([]); }
