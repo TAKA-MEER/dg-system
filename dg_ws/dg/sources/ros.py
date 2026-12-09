@@ -27,6 +27,7 @@ log = logging.getLogger("dg.ros")
 
 MAP_FRAME, BASE_FRAME = "map", "base_link"  # th の名前（th_ws の設定で base_link）
 TF_POSE_HZ = 5.0
+TF_FALLBACK_AFTER_S = 3.0
 # 知っている口の版。違えば警告を記録するだけ（止めない）
 KNOWN_VERSIONS = {"th /measure/status": "1", "ss /ss/locate/status": "4"}
 # ESTOP・CARRY を挟んでも行き先・経路を捨てない（th venue_navigator と同じ）
@@ -289,18 +290,37 @@ class RosSource:
         self._post(self.hub.update, "route", {"version": self._route_version, "points": pts} if pts else None)
 
     # th の MeasureStatus はまだ th の型に無い（2026-12-02 時点で案）。無い・来ない間は TF から位置を取る
+    # TF（/tf は 100 Hz 近く来る）を Python で受け続けると重い（R1 で dg が 1 コアの 2 割を使った）。
+    # 位置は /measure/status から取れるので、TF は /measure/status が TF_FALLBACK_AFTER_S 来ない間だけ受ける
     def _setup_tf(self, node) -> None:
         try:
-            import tf2_ros
+            import tf2_ros  # noqa: F401
         except ImportError:
             log.warning("tf2_ros が無いので TF から位置を取らない")
             return
-        self._tf_buffer = tf2_ros.Buffer()
-        self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, node)
+        self._node = node
+        self._tf_listener = None
+        node.create_timer(1.0, self._tf_switch)
         node.create_timer(1.0 / TF_POSE_HZ, self._tf_pose)
 
+    def _tf_switch(self) -> None:
+        import tf2_ros
+
+        gap = time.monotonic() - self._status_pose_at
+        if gap >= TF_FALLBACK_AFTER_S and self._tf_listener is None:
+            log.info("/measure/status が %.0f s 来ないので TF から位置を取る", gap)
+            self._tf_buffer = tf2_ros.Buffer()
+            self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self._node)
+        elif gap < 1.0 and self._tf_listener is not None:
+            log.info("/measure/status が戻ったので TF を止める")
+            for name in ("tf_sub", "tf_static_sub"):
+                sub = getattr(self._tf_listener, name, None)
+                if sub is not None:
+                    self._node.destroy_subscription(sub)
+            self._tf_listener = None
+
     def _tf_pose(self) -> None:
-        if time.monotonic() - self._status_pose_at < 1.0:
+        if self._tf_listener is None or time.monotonic() - self._status_pose_at < 1.0:
             return  # /measure/status が来ている間はそちらを使う
         try:
             from rclpy.time import Time

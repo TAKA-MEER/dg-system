@@ -19,4 +19,9 @@ services:
       - ../../th-system/th_ws/scripts/vibe_measure/fastdds_udp.xml:/root/th_msgs_ref/fastdds_udp.xml:ro
       - ../../fk-system/fk_ws/src/fk_msgs:/root/msgs_src/fk_msgs:ro
       - ../../ss-system/ss_ws/src/ss_msgs:/root/msgs_src/ss_msgs:ro
+      # 型のビルドの結果を残す（起動のたびに th の PC でコンパイルしない。scripts/run.sh・spec DG-P2）
+      - dg_msgs_ws:/root/msgs_ws
     restart: unless-stopped
+
+volumes:
+  dg_msgs_ws:
