@@ -433,7 +433,7 @@ function remaining() {
 }
 
 /* ───────── 割り付け（左右の列。区切りが替わるたびに入れ替わる） ───────── */
-const CHARA_X = { L: 10, R: 1920 - 10 - 200 };   // 案内のキャラクターの左端（機体の側の画面の端）
+const CHARA_X = { L: 80, R: 1920 - 80 - 200 };   // 案内のキャラクターの左端（機体の側の画面の端）
 const COL = { L: { model: [110, 1010], info: [1070, 1810] }, R: { model: [910, 1810], info: [110, 850] } };
 const MAIN = { drive: "map", camera: "feed", measure: "proc" };
 function layout(mode, side) {
@@ -495,7 +495,7 @@ function setMode(mode) {
   if (mode === S.mode) return;
   const prev = S.side;
   S.mode = mode; charaSet(); S.side = S.side === "L" ? "R" : "L";
-  applyLayout(true, prev); camState.k = 0; camState.from = snapshot(); camState.sideMove = true;
+  applyLayout(true, prev); camState.k = 0; camState.from = snapshot(); camState.sideMove = true; camState.spin = S.side === "R" ? 1 : -1; camState.spinOn = true;
 }
 
 /* ───────── カメラの寄り先（いま動いている部分へ。機体を映す列の中に） ───────── */
@@ -523,18 +523,21 @@ let currentPose = null;
 const snapshot = () => currentPose ? { ...currentPose, target: currentPose.target.clone(), dir: currentPose.dir.clone() } : null;
 function focusTo(name) {
   if (camState.to === name) return;
-  camState.from = snapshot(); camState.to = name; camState.k = 0; camState.dur = reduce ? 500 : 1700;
+  camState.from = snapshot(); camState.to = name; camState.k = 0; camState.dur = reduce ? 500 : camState.sideMove ? 2300 : 1700;   // 左右が替わるときは 1 回転する分だけ長く
   swapTag();
 }
 const ease = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const UP = new THREE.Vector3(0, 1, 0);
 function updateCamera(t, dtMs) {
   const to = poseOf(shot(camState.to, t));
   let p = to;
   if (camState.from && camState.k < 1) {
     camState.k = Math.min(1, camState.k + dtMs / camState.dur);
+    if (camState.k >= 1) camState.spinOn = false;
     const e = ease(camState.k), f = camState.from;
     // 注目点はまっすぐ、向きは機体の周りを回り込む。途中で奥へ引き、機体は反対の列へ滑っていく
     const dir = f.dir.clone().lerp(to.dir, e).normalize();
+    if (camState.spinOn && !reduce) dir.applyAxisAngle(UP, camState.spin * Math.PI * 2 * e);   // 左右が替わるときは、機体の周りをもう 1 回転する
     const pull = reduce ? 1 : 1 + .4 * Math.sin(Math.PI * e);
     p = { target: f.target.clone().lerp(to.target, e), dir, dist: lerp(f.dist, to.dist, e) * pull, fov: lerp(f.fov, to.fov, e), sx: lerp(f.sx, to.sx, e), sy: lerp(f.sy, to.sy, e) };
   }
