@@ -7,13 +7,13 @@
 
 ## 1. 今どこにいるか
 
-**最終同期: 2026-12-02**（立ち上げ。`WP-CORE-01`〜`WP-VIEW-03` まで）。
+**最終同期: 2026-12-09**（実機との接続の設計 `DG-D15` と、`WP-REAL-01`〜`07` の実装）。
 
 | | 状態 |
 | --- | --- |
 | 仕様書 | 2026-12-03 にデザイン仕様書とプログラム仕様書に分けた（`DG-D10`）。決定 `DG-D1`〜`DG-D10`。原則 `DG-P1`〜`DG-P5` は**案**（[Spec-open.md](spec/Spec-open.md) `DG-O1`） |
 | 詳細設計書 | 初版（2026-12-02）。**実機との接続の設計 [DetailedDesign-real.md](detailed/DetailedDesign-real.md) を 2026-12-09 に足した（案。ユーザー確認待ち）** |
-| 実装 | **偽の情報源で 3 つの表示まで通る。**実機・sim の th／fk／ss／hve にはまだ繋いでいない |
+| 実装 | **偽の情報源で 3 つの表示まで通る。**実機に繋ぐための読み方（行き先・面・hve のカメラ・fk のお立会）を作った（2026-12-09）。実機・sim の th／fk／ss／hve にはまだ繋いでいない |
 
 ### 状態の書き方（証拠の水準。th-system と同じ）
 
@@ -44,23 +44,23 @@ th-system [ImplementationPlan.md](../../../th-system/docs/plan/ImplementationPla
 | `WP-ROS-01` | ROS 2 の情報源（th・fk・ss の購読。`MeasureStatus` が無い間は TF から位置） | 変換は**自動試験あり**。**コンテナで確認済み**（2026-12-02。Windows の Docker・`ROS_DOMAIN_ID=79`。th・fk・ss の本物の型をビルドし、`ros2 topic pub` と TF で流して `/api/state`・`/map.png` に出た）。**本物の th・fk・ss には未接続** |
 | `WP-LIFT-01` | hve 昇降部の情報源（`role: observe`） | `state` の読み取りは**自動試験あり**。接続は**未検証**。**hve との取り決めまで既定で切ってある**（spec `DG-O10`） |
 | `WP-CAM-01` | カメラ映像の中継（見ている表示があるときだけ 1 本張る） | 切り出しは**自動試験あり**。中継は**未検証**（spec `DG-O11`） |
-| `WP-REAL-01` | **読むだけを試験で縛る**（`tests/test_readonly.py`。[-real](detailed/DetailedDesign-real.md) §6） | 未着手 |
-| `WP-REAL-02` | ROS 2 の読み方を今の相手に合わせる: `/system/state`・`/measure/status` を transient_local で、`AutoState` の新しい欄、`/onsite/pins`・`/ui/active_screen`・`/system/effect`・`/plan` を足す（[-real](detailed/DetailedDesign-real.md) §2.1〜§2.3） | 未着手 |
-| `WP-REAL-03` | 行き先と残りの距離（[-real](detailed/DetailedDesign-real.md) §3） | 未着手 |
-| `WP-REAL-04` | いま開いている操作画面（[-real](detailed/DetailedDesign-real.md) §4） | 未着手 |
-| `WP-REAL-05` | hve: 昇降部の `state.modules`・`arm` の読み取り、カメラモジュールの状態（`hve_cam.py`。向き・持ち主・省電力）、カメラの IP を `modules` から引く（[-real](detailed/DetailedDesign-real.md) §2.4） | 未着手。**接続は取り決めまで切る** |
-| `WP-REAL-06` | fk のお立会の流れ（`fk_witness.py`。GET だけ） | 未着手。**接続は取り決めまで切る**（`DG-O22`） |
-| `WP-REAL-07` | 偽の情報源を §2 の新しい区分に合わせる（表示が実機と同じ形を受けるように） | 未着手 |
+| `WP-REAL-01` | **読むだけを試験で縛る**（`tests/test_readonly.py`。[-real](detailed/DetailedDesign-real.md) §6） | **自動試験あり**（2026-12-09。`tests/test_readonly.py`） |
+| `WP-REAL-02` | ROS 2 の読み方を今の相手に合わせる: `/system/state`・`/measure/status` を transient_local で、`AutoState` の新しい欄、`/onsite/pins`・`/ui/active_screen`・`/system/effect`・`/plan` を足す（[-real](detailed/DetailedDesign-real.md) §2.1〜§2.3） | 変換は**自動試験あり**（2026-12-09）。本物の相手には未接続 |
+| `WP-REAL-03` | 行き先と残りの距離（[-real](detailed/DetailedDesign-real.md) §3） | **自動試験あり**（`tests/test_derive.py`）。`REPLAY` は未実装。`PANEL_NAV` は推し量り（th の承認待ち） |
+| `WP-REAL-04` | いま開いている操作画面（[-real](detailed/DetailedDesign-real.md) §4） | **自動試験あり**（同上） |
+| `WP-REAL-05` | hve: 昇降部の `state.modules`・`arm` の読み取り、カメラモジュールの状態（`hve_cam.py`。向き・持ち主・省電力）、カメラの IP を `modules` から引く（[-real](detailed/DetailedDesign-real.md) §2.4） | 読み取りは**自動試験あり**。接続は**未検証**（hve 了承済み `DG-D14`） |
+| `WP-REAL-06` | fk のお立会の流れ（`fk_witness.py`。GET だけ） | 読み取りは**自動試験あり**。接続は**未検証**（fk 了承済み。設定 `witness_url` で入れる） |
+| `WP-REAL-07` | 偽の情報源を §2 の新しい区分に合わせる（表示が実機と同じ形を受けるように） | **自動試験あり**（偽の情報源が `effect_goal`・`route`・`screens`・`camera_pose` を出す） |
 | `WP-REAL-08` | 繋ぐ順番 R1〜R5 と負荷の測定（[-real](detailed/DetailedDesign-real.md) §7・§8） | 未着手 |
 
 ## 6. 次にやること
 
 | # | 作業 | 状態 |
 | --- | --- | --- |
-| 1 | **実機との接続の設計（[-real](detailed/DetailedDesign-real.md)）をユーザーに確かめてもらう**。そのあと `WP-REAL-01`→`02`→`03`→`04`→`07` を作り、fk の sim に繋ぐ（R1） | 設計の初版（2026-12-09） |
-| 2 | **hve-system へ申し送り**: dg が昇降部の `/ws/module` へ `name: dg`・`role: observe` で 1 本繋いでよいか（`LIFT_MODULE_MAX_CONN` 仮 6 のうち 5 本目）・カメラモジュールの `/ws/module`（上限 仮 4）へ同じく `observe` で 1 本繋いでよいか・カメラの MJPEG を dg が 1 本で中継してよいか（UnitV2 の負荷）（spec `DG-O10`・`DG-O11`・`DG-O15`） | 未送付 |
-| 2a | **th-system へ申し送り**: 試験の「盤へ」（`PANEL_NAV`）で選んだピンの ID を、状態として外に出してほしい（いまはサービスの要求で受けるだけ。dg は `/plan` の終点から推し量っている。spec `DG-O16`） | 未送付 |
-| 2b | **fk-system へ申し送り**: dg がお立会の仮の流れの `GET /api/witness` を 0.5 s ごとに読んでよいか（`DG-O22`）。`AutoState.goal_*`（案）を入れる予定があるか。腕の角度を外に出す予定があるか（`DG-O24`） | 未送付 |
+| 1 | **fk の sim に繋ぐ（R1）**。起こす前に fk のユーザーに声をかける（PC を共有）。domain 78・UDP だけ（[-real](detailed/DetailedDesign-real.md) §7） | 未着手 |
+| 2 | hve-system へ申し送り（昇降部・カメラモジュールへ `observe` で 1 本ずつ・映像の中継） | **了承**（2026-12-09。hve `703479f`。`DG-D14`） |
+| 2a | **th-system へ申し送り**: 試験の「盤へ」（`PANEL_NAV`）で選んだピンの ID を、状態として外に出してほしい（いまはサービスの要求で受けるだけ。dg は `/plan` の終点から推し量っている。spec `DG-O16`） | 送付済み（2026-12-09）。**th のユーザーの承認待ち**。承認されたら th がコミットを知らせる |
+| 2b | **fk-system へ申し送り**: dg がお立会の仮の流れの `GET /api/witness` を 0.5 s ごとに読んでよいか（`DG-O22`）。`AutoState.goal_*`（案）を入れる予定があるか。腕の角度を外に出す予定があるか（`DG-O24`） | **返事あり**（2026-12-09。witness の GET は可。goal・腕の角度を出す計画は無い。[-real](detailed/DetailedDesign-real.md) §11） |
 | 3 | **ユーザーに確かめる**: [Spec-open.md](spec/Spec-open.md) の `DG-O1`（原則）・`DG-O3`（言い方）・`DG-O6`（見せない情報）。とくに場面の文言は観客・お客様の前に出るので、実物の言い回しを決めてもらう | 未着手 |
 | 4 | 実機で th と同じ PC の CPU を測る（dg を起こす前と後で th の認識・計画の周期が落ちないか。spec `DG-P2`） | 未着手 |
 | 5 | お立会試験中の測定（盤前で「測定」1 点）の場面。いまの場面の表は自律測定の段（fk `AutoState.phase`）に寄っている。お立会の測定で fk が何を出すかを fk の文書で確かめ、場面を足す | 未着手 |
