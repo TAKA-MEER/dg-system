@@ -32,7 +32,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 #stage { width: 1920px; height: 1080px; position: relative; overflow: hidden; background: var(--bg); transform-origin: center center; flex: none; }
 
 /* 舞台いっぱいの 3D（機体は左右どちらかの列に映す） */
-#gl { position: absolute; inset: 0; width: 1920px; height: 1080px; display: block; }
+#bg, #gl { position: absolute; inset: 0; width: 1920px; height: 1080px; display: block; }
 #loading { position: absolute; left: 50%; top: 600px; transform: translateX(-50%); font-size: 28px; color: var(--ink-3); transition: opacity .6s; }
 #overlay { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 2; transition: opacity .4s; }
 
@@ -40,7 +40,9 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 .mv { position: absolute; z-index: 3; }
 
 /* ── いまの場面（機体の列の上） ── */
-.head { padding: 12px 0 40px; background: radial-gradient(120% 100% at 30% 40%, rgba(255,255,255,.95) 55%, rgba(255,255,255,0) 100%); }
+.head { padding: 12px 0 40px; }
+/* 3D と背景の柄の上でも読めるよう、字のまわりだけ白くにじませる（四角い下地は置かない） */
+.head .title, .head .detail, .head .lead, .caption, .clock { text-shadow: 0 0 10px #fff, 0 0 18px #fff, 0 0 28px #fff; }
 .lead { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 700; color: var(--ink-2); margin: 0; }
 .lead i { position: relative; width: 13px; height: 13px; border-radius: 50%; background: var(--scene); transition: background-color .5s; }
 .lead i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--scene); animation: ring 1.8s ease-out infinite; }
@@ -169,6 +171,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 <body>
 <div id="fit">
 <div id="stage">
+  <canvas id="bg"></canvas>
   <canvas id="gl"></canvas>
   <div id="loading">機体の模型を読み込んでいます…</div>
   <svg id="overlay" viewBox="0 0 1920 1080" aria-hidden="true">
@@ -246,14 +249,14 @@ const ARM0 = 10.71771;
 const lift = () => J.mid + J.up;
 
 /* ───────── 3D（機体の状態だけ。盤や会場は描かない） ───────── */
-const renderer = new THREE.WebGLRenderer({ canvas: $("gl"), antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas: $("gl"), antialias: true, alpha: true });   // 後ろの柄が透けて見えるように
 renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
 renderer.setSize(1920, 1080, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xffffff);
+renderer.setClearColor(0xffffff, 0);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
 scene.environmentIntensity = .9;
@@ -287,6 +290,45 @@ function updateGrid() {
   for (let y = y0; y <= y1; y++) for (let x = x0; x < x1; x += st) { put(x, y); put(x + st, y); }
   gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   gridGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 4));
+}
+
+/* ───────── 背景の柄（白い地に、ゆっくりうねるライトブルーの等高線・流れる点の格子・場面の色の淡い光） ───────── */
+const bg = $("bg"), bgc = bg.getContext("2d");
+bg.width = 1920; bg.height = 1080;
+const CELL = 30, GW = 1920 / CELL + 1, GH = 1080 / CELL + 1, LEVELS = [-1.8, -1.2, -.6, 0, .6, 1.2, 1.8];
+const fieldVals = new Float32Array(GW * GH);
+function field(x, y, t) {
+  return Math.sin(x * .0042 + t * .00011) + Math.sin(y * .0055 - t * .00009) + Math.sin((x + y) * .0029 + t * .00007)
+    + .7 * Math.sin(Math.hypot(x - 1300, y - 300) * .0065 - t * .00035);
+}
+function drawBg(t) {
+  bgc.fillStyle = "#ffffff"; bgc.fillRect(0, 0, 1920, 1080);
+  // 場面の色の淡い光（ゆっくり漂う）
+  const glow = S.estop ? C.red : C.blue;
+  for (const [gx, gy, r, a] of [[1500 + Math.sin(t / 9000) * 260, 180 + Math.cos(t / 11000) * 110, 1000, .08], [380 + Math.cos(t / 13000) * 220, 900 + Math.sin(t / 10000) * 90, 800, .06]]) {
+    const g = bgc.createRadialGradient(gx, gy, 0, gx, gy, r); g.addColorStop(0, rgba(glow, a)); g.addColorStop(1, rgba(glow, 0));
+    bgc.fillStyle = g; bgc.fillRect(0, 0, 1920, 1080);
+  }
+  // 等高線（値の場を升目で区切り、各升目で線を引く）
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) fieldVals[j * GW + i] = field(i * CELL, j * CELL, t);
+  bgc.lineWidth = 1.6;
+  LEVELS.forEach((lv, li) => {
+    bgc.strokeStyle = rgba(C.blueL, li === 3 ? .5 : .32); bgc.beginPath();
+    for (let j = 0; j < GH - 1; j++) for (let i = 0; i < GW - 1; i++) {
+      const a = fieldVals[j * GW + i], b = fieldVals[j * GW + i + 1], c = fieldVals[(j + 1) * GW + i + 1], d = fieldVals[(j + 1) * GW + i];
+      const x = i * CELL, y = j * CELL, pts = [];
+      if ((a < lv) !== (b < lv)) pts.push([x + CELL * (lv - a) / (b - a), y]);
+      if ((b < lv) !== (c < lv)) pts.push([x + CELL, y + CELL * (lv - b) / (c - b)]);
+      if ((d < lv) !== (c < lv)) pts.push([x + CELL * (lv - d) / (c - d), y + CELL]);
+      if ((a < lv) !== (d < lv)) pts.push([x, y + CELL * (lv - a) / (d - a)]);
+      for (let k = 0; k + 1 < pts.length; k += 2) { bgc.moveTo(...pts[k]); bgc.lineTo(...pts[k + 1]); }
+    }
+    bgc.stroke();
+  });
+  // 流れる点の格子
+  bgc.fillStyle = rgba(C.blueL, .45);
+  const off = (t / 120) % 40;
+  for (let x = -40 + off; x < 1920; x += 40) for (let y = -40 + off * .5; y < 1080; y += 40) bgc.fillRect(x, y, 2, 2);
 }
 
 /* ───────── 機体（測定期統合設計.blend から。可動部は Blender のドライバと同じ式で動かす） ───────── */
@@ -454,12 +496,12 @@ function shotSx(k = 90) {
 function shot(name, t) {
   const sway = reduce ? 0 : Math.sin(t / 7000);
   const head = N.tilt ? wp(N.tilt) : new THREE.Vector3(0, 2.5, 0);
-  const sx = shotSx(), sy = 690;
-  if (name === "drive") return { target: new THREE.Vector3(0, 1.45, 0), az: 35 + sway * 14, el: 16, dist: 9.6, fov: 30, sx, sy: 720 };
-  if (name === "lift") { const top = head.y + .35; return { target: new THREE.Vector3(0, top * .5, 0), az: 62 + sway * 10, el: 6, dist: top * 3.3, fov: 30, sx, sy }; }
-  if (name === "camera") return { target: head, az: 28 + sway * 10 + J.yaw * .35, el: 14, dist: 2.4, fov: 30, sx, sy: 500 };
+  const sx = shotSx(), sy = 640;
+  if (name === "drive") return { target: new THREE.Vector3(0, 1.45, 0), az: 35 + sway * 14, el: 14, dist: 7.0, fov: 30, sx, sy: 630 };
+  if (name === "lift") { const top = head.y + .35; return { target: new THREE.Vector3(0, top * .5, 0), az: 62 + sway * 10, el: 6, dist: top * 2.65, fov: 30, sx, sy: 640 }; }
+  if (name === "camera") return { target: head, az: 28 + sway * 10 + J.yaw * .35, el: 14, dist: 1.85, fov: 30, sx, sy: 470 };
   return { target: new THREE.Vector3(0, head.y - .55, -REACH * .45), az: (S.side === "L" ? 90 : -90) + sway * 6,   // 腕がカードの列の側へ伸びて見えるように
-    el: 12, dist: 6.6, fov: 30, sx: shotSx(-120), sy: 650 };   // 腕と測定器。測定器がキャラクターに重ならないよう、機体を外側へ寄せる
+    el: 12, dist: 5.8, fov: 30, sx: shotSx(-90), sy: 590 };   // 腕と測定器。測定器がキャラクターに重ならないよう、機体を外側へ寄せる
 }
 function poseOf(s) {
   const yaw = rad(s.az), el = rad(s.el);
@@ -820,6 +862,7 @@ function frame(now) {
   cone.material.opacity = .10 + Math.sin(now / 400) * .03;
   cone.visible = ready && (camState.to === "camera" || camState.to === "lift");
   updateCamera(now, Math.min(100, now - prevFrame)); prevFrame = now;
+  if (!reduce || !frame.bgOnce) { drawBg(now); frame.bgOnce = true; }   // 動きを控える設定では 1 度だけ描く
   renderer.render(scene, cam);
   if (EL.feed.dataset.hidden !== "1" || EL.feed.getAnimations().length) drawFeed(now);
   if (EL.map.dataset.hidden !== "1" || EL.map.getAnimations().length || EL.map.offsetLeft > -600 && EL.map.offsetLeft < 1920) drawMap(now);
