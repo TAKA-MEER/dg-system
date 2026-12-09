@@ -27,6 +27,8 @@
 
 ## 2. 読むもの（出典）
 
+**実機に繋ぐための読み方（QoS・行き先・開いている画面・繋がない相手・繋ぐ順番・負荷の測り方）は [DetailedDesign-real.md](DetailedDesign-real.md)（2026-12-09。案）が正。**下の表は 2026-12-02 の初版で、そちらと食い違うところは [-real](DetailedDesign-real.md) に従う（とくに `AutoState.goal_*` は fk の型に無い・`MeasureStatus` は th に入った・`/system/state` は transient_local）。
+
 | 区分 | 相手 | 読むもの | 出典 |
 | --- | --- | --- | --- |
 | `robot` | th | `/system/state`（`th_system_msgs/SystemState`: `mode`・`state`・`estop_ui`・`estop_hw`） | th `DetailedDesign-names.md` §5.1 |

@@ -1,0 +1,233 @@
+# 詳細設計 — 実機との接続
+
+[プログラム仕様書](../spec/Spec.md) §2（情報収集系）を、**本物の th・fk・ss・hve に繋いで**満たすための設計。全体の形は [DetailedDesign.md](DetailedDesign.md)。
+**状態: 2026-12-09 初版（案）。**ユーザーの確認と、相手システムへの申し送り（[ImplementationPlan.md](../ImplementationPlan.md) §6）の返事を待つものに「案」「申し送り」と印を付けた。
+
+**関連システムの名前・型は写しの正ではない。**下の表は 2026-12-09 に次のコミットで読んだ（相手が進めたら読み直す）。
+
+| 相手 | ブランチ・コミット | 読んだところ |
+| --- | --- | --- |
+| th-system | `main` `4b9af8c6` | `th_ws/src/th_system_msgs/msg/`・`DetailedDesign-names.md` §2・§5・`DetailedDesign-measure.md` §3・§4・`th_onsite/scripts/venue_navigator.py` |
+| fk-system | `main` `fd8f211` | `fk_ws/src/fk_msgs/msg/`・`DetailedDesign-names.md` §3〜§6・`DetailedDesign-witness.md` §4 |
+| ss-system | `main` `bbe10b3` | `ss_ws/src/ss_msgs/`・`DetailedDesign-names.md` §3 |
+| hve-system | `main` `96fe751` | `DetailedDesign-protocol-modules.md`・`-protocol-ss.md`・`-protocol-arm.md`・`DetailedDesign.md` §2 |
+
+---
+
+## 0. 結論
+
+| 項目 | 決めたこと（案） |
+| --- | --- |
+| 繋ぎ方 | th・fk・ss は **ROS 2（DDS）を直に購読**する。rosbridge（th 9090・fk 9091）は使わない（rosbridge は発行もできる口なので、読むだけを口の形で守れない）。hve は昇降部とカメラモジュールの WS へ **`role: observe`** で 1 本ずつ。fk のお立会は `GET /api/witness` だけ |
+| 読むだけの守り方 | ①コードの形（購読・GET・`hello` だけ）②**試験で縛る**（§6。ソースを走査して、発行・サービス・アクションのクライアント・POST・`hello` 以外の送信が無いことを確かめる）③**繋がない相手を名指しで決める**（§1.3） |
+| 前回（2026-12-02）からの直し | `AutoState.goal_*` は fk の型に入っていない（案のまま）→ 行き先は th の `/system/effect` から取る（§3）。`/measure/status` は th に入った → TF の代わりは保険として残す。`/system/state` は transient_local で購読し直す。開いている画面は th の `/ui/active_screen` で読める（§4） |
+| 型 | **th・fk が今動いている作業ツリーの型をそのまま使う**（同じ PC で `th_robot`・`fk_robot` がビルドしている木を読み取り専用でマウントする。今の `docker-compose.yml` のまま）。版の欄（`interface_version`）を起動時に記録し、知っている版と違えば警告を出す（止めない） |
+| 進め方 | fk の sim → th 実機（止めたまま）→ th 実機（走らせる）→ hve → 通しのリハーサル、の 5 段（§7）。各段で th の負荷を測る（§8） |
+
+## 1. 構成
+
+```
+th_robot（th-system）           fk_robot（fk-system）       ss のコンテナ
+  │ DDS（UDP・domain 10）          │ DDS                      │ DDS
+  └──────────┬──────────────────┴──────────┬─────────────┘
+             ▼ 購読だけ                        ▼ GET /api/witness（:8091。仮の流れの間だけ）
+        ┌─────────────── dg_robot（network_mode: host） ───────────────┐
+        │ sources/ros.py   sources/fk_witness.py                       │
+        │ sources/hve_lift.py ◀─ WS（observe）── 昇降部 hve-lift :80/ws/module │
+        │ sources/hve_cam.py  ◀─ WS（observe）── カメラモジュール :80/ws/module │
+        │ mjpeg.py            ◀─ HTTP ────────── カメラモジュール :8080/stream  │
+        │            Hub → scene → narrator → server :8092                │
+        └──────────────────────────────────────────────────────────────┘
+```
+
+### 1.1 網
+
+| 項目 | 値 | 理由・出どころ |
+| --- | --- | --- |
+| コンテナ | `dg_robot`・`network_mode: host` | th・fk と同じ（th `th_robot`・fk `fk_robot`） |
+| `ROS_DOMAIN_ID` | 実機 10／fk の sim に繋ぐときは sim に合わせる（fk の試験 78）／dg 単独の試験 79 | th `CLAUDE.md` 2026-09-23（混線） |
+| FastDDS | UDP だけのプロファイル（th `th_ws/scripts/vibe_measure/fastdds_udp.xml`） | 同じ PC の別コンテナは `/dev/shm` を共有しない（fk-system の記録） |
+| 昇降部の場所 | `hve_lift_url`。**既定は空（繋がない）**。現地で `ws://<IP>/ws/module` を与える | コンテナの Python から `.local` が引けないことがある（hve `-hardware.md` §2・fk `lift_host` の記録） |
+| カメラモジュールの場所 | **昇降部の `state.modules` で `name` が `hve-cam` の `ip` から作る**。`camera_host` を設定で与えたらそちらを使う | hve `-protocol-ss.md` §1.2（居場所をコードに直書きしない） |
+
+### 1.2 読む口と本数
+
+| 相手 | 口 | 本数 | 上限・相手の決まり | 取り決め |
+| --- | --- | --- | --- | --- |
+| th・fk・ss | DDS の購読 | 参加者 1 つ（ノード `dg_collector`） | — | 不要（購読は相手の動きを変えない）。**負荷は §8 で測る** |
+| 昇降部 | `ws://…/ws/module` | 1 | `LIFT_MODULE_MAX_CONN` 仮 6（`hve-cam`・`fk`・`ss`・`fk-arm` で 4 本） | **申し送り**（`DG-O10`） |
+| カメラモジュール（状態） | `ws://<cam>/ws/module` | 1 | 上限 仮 4 本（`ss` で 1 本） | **申し送り**（`DG-O15`） |
+| カメラモジュール（映像） | `http://<cam>:8080/stream` | **見ている表示があるときだけ** 1 | UnitV2 は非力（480p に作り直して配信） | **申し送り**（`DG-O11`） |
+| fk のお立会の流れ | `GET http://127.0.0.1:8091/api/witness` | 0.5 s ごとに 1 回 | 仮の画面（fk `W-2`。本来の画面ができたら無くなる） | **申し送り**（`DG-O22`） |
+
+### 1.3 繋がない相手（名指し）
+
+**次へは繋がない。コードに URL・トピック名を書かない。**試験（§6）でこの名前が出てこないことを確かめる。
+
+| 相手 | 理由 |
+| --- | --- |
+| 腕の制御器 `ws://fk-arm.local/ws/pc` | **1 本だけ受ける口**（fk `-arm.md` §13.1）。dg が先に繋ぐと fk が腕を動かせなくなる |
+| 昇降部 `/ws/ui` | 画面用の口。`hello` を送ると昇降部が閉じる。`ui_clients` の数を変えると昇降部の画面の表示を変える |
+| カメラモジュール `/ws`（画面用） | 画面の口は人の操作（持ち主 `ui`）として扱われる |
+| th の rosbridge（9090）・fk の rosbridge（9091） | 発行できる口。DDS を直に読めば要らない |
+| **`/ui/active_screen` への発行** | **th の速度上限・ゾーン・自動ブレーキを決める入力**（th names §4.1）。dg が出すと、誰も見ていない画面を「使用中」に見せて th の安全の判定を変えてしまう。購読だけする |
+| `/system/trigger`・`/measure/command`・`/fk/auto/command`・`/ss/locate/panels`（ゴールの送信）・`/onsite/*` のサービス | 指示の口 |
+| fk の `POST /api/witness/*` | 指示の口 |
+
+## 2. 読むもの（区分ごと）
+
+`読み方` の QoS は**相手の発行に合わせる**（transient_local の相手を volatile で読むと、繋いだ直後の値を受け取れない）。
+
+### 2.1 th
+
+| 区分 | トピック・型 | 読む欄 | QoS（相手） | 読み方 |
+| --- | --- | --- | --- | --- |
+| `robot` | `/system/state`（`SystemState`） | `mode`・`state`・`estop_ui`・`estop_hw`・`pause_reason`・`working`・`since` | transient_local・depth 1・reliable。10 Hz＋変化時 | 同じ QoS |
+| `robot.faults` | `/safety/active_faults`（`ActiveFaults`） | `types`・`severities` | reliable | reliable・depth 5 |
+| `pose` | `/measure/status`（`MeasureStatus`） | `pose_valid`・`x`・`y`・`yaw`・`map_instance_id`・`blocked`・`reentry_required`・`interface_version` | latched（th `measure_link.py`） | transient_local・depth 1。**`pose_valid` が false なら位置は「無い」**（古い位置を出し続けない） |
+| `pose`（保険） | TF `map`→`base_link` | — | — | `/measure/status` が 1 s 来ない間だけ 5 Hz（前回の作りのまま）。**`measure_link` が落ちたときの保険** |
+| `map` | `/map`（`OccupancyGrid`） | 全体 | transient_local・depth 1 | 前回のまま（最新だけ持ち、`map_min_interval_s` ごとに画像に） |
+| `screens` | `/ui/active_screen`（`ActiveScreen`） | `screen_id`・`client_id`・`interacting`・`last_input`・受けた時刻 | reliable・depth 5・2 Hz（端末ごと） | 端末（`client_id`）ごとに最後の値を持つ。**3 s 来ない端末は消す**（§4） |
+| `pins` | `/onsite/pins`（`PinList`） | `pins[].id`・`name`・`kind`（`HOME`/`PANEL`）・`pose`・`map_instance_id` | transient_local・depth 1 | 同じ QoS。待機場所・試験の盤の位置と名前 |
+| `goal`（材料） | `/system/effect`（`StateEffect`） | `name == "measure_goal"` の `args_json` の `x`・`y`・`yaw` | reliable・depth 10・事象時 | **volatile なので dg が後から繋ぐと取りこぼす。**取りこぼしたら §3 の次の手で補う |
+| `goal`（材料） | `/onsite/summon_goal`（`PoseStamped`） | `pose` | （venue_navigator の購読に合わせる） | 呼び寄せの行き先 |
+| `route` | `/plan`（`nav_msgs/Path`） | `poses` | Nav2 `planner_server` の既定（volatile） | 走る道。th は経路を 1 回計算して使い回す（venue_navigator）ので、計算したときだけ届く。**`/system/state` が走行の段を抜けたら捨てる** |
+| `scan` | `/scan`（`LaserScan`） | `ranges`・角度 | SensorDataQoS（best_effort） | **`DG-O7` が決まるまで購読しない**（§5） |
+
+### 2.2 fk
+
+| 区分 | トピック・口 | 読む欄 | 読み方 |
+| --- | --- | --- | --- |
+| `measure` | `/fk/auto/state`（`AutoState`） | `phase`・`panel_id`・`queue`・`side`・`queue_side`・`halt_reason`・`gate_reason`・`goal_kind`・`reentry_required`・`lift_at_bottom`・`arm_stowed` | transient_local・depth 1・reliable（fk names §3） |
+| `layout` | `/fk/auto/layout`（`Layout`） | `panels[]`（`panel_id`・`x`・`y`・`front_yaw`・`width_m`・`depth_m`・`top_height_m`・`confident`）・`survey_reason`・`unseen_from_rad`・`unseen_to_rad` | 同上 |
+| `results` | `/fk/auto/results`（`PanelResults`） | `results[]`（`panel_id`・`result`・`reason`・`side`） | 同上 |
+| `witness` | `GET http://127.0.0.1:8091/api/witness`（JSON） | 段・止まった理由・結果・昇降機の高さ・腕の状態（`stowed`・`deployed`・角度） | **0.5 s ごと・2 s で打ち切り。**繋がらない・404 は「無い」。fk の本来の画面ができて口が消えたら、この情報源ごと外す（仮） |
+
+- **`AutoState.goal_*`（`goal_valid`・`goal_x`・`goal_y`・`goal_yaw`）は fk の型に無い**（fk names §4.1 で「案」）。前回の `conv_auto_state` は `goal_valid` を読んで常に `None` を返していた。**`goal` は §3 で th から取る。**fk が足したら、それを第 1 の出どころにする（`getattr` なので型が変わっても落ちない）。
+
+### 2.3 ss
+
+| 区分 | トピック | 読む欄 | 読み方 |
+| --- | --- | --- | --- |
+| `vision` | `/ss/locate/status`（`LocatorStatus`） | `phase`（`IDLE`/`RUNNING`/`CLEANING`）・`interface_version` | transient_local・depth 1・reliable |
+| `vision` | `/ss/locate/panels/_action/feedback`（`LocatePanels` の feedback） | `phase`（`RAISING`/`SCANNING`/`ESTIMATING`） | reliable・depth 5。**隠しトピックの購読はアクションのクライアントを作らない**（ゴールは送れない） |
+| `vision.lugs`（案） | 同じアクションの結果 `/ss/locate/panels/_action/get_result` | — | **読まない。**結果はサービスの応答で、読むには要求を出す必要がある（`DG-P1`）。見つけた金具は fk の `Layout` で足りる |
+
+### 2.4 hve
+
+| 区分 | 口 | 読む欄 | 読み方 |
+| --- | --- | --- | --- |
+| `lift` | 昇降部 `/ws/module` の `state` | `height_mm`・`height_ok`・`dir`・`bottom`・`owner`・`owner_name`・`owner_operator`・`modules[]`（`name`・`ip`・`busy_label`）・`goto`・**`arm`（`link`・`out`）** | `hello` `{"t":"hello","name":"dg","role":"observe","operator":"auto","ceiling_sensor":false,"fw":"…"}` だけを送る。`state` が 1.5 s 来なければ自分で閉じて 2 s 後に繋ぎ直す |
+| `camera_pose` | カメラモジュール `/ws/module` の `state` | `pitch_deg`（**目標角**）・`yaw_deg`（`null` あり）・`yaw_zeroed`・`yaw_home`・`boot_id`・`owner`・`owner_name`・`owner_operator`・`power`・`io` | `hello` `{"t":"hello","name":"dg","role":"observe","operator":"auto","fw":"…"}` だけ。**`yaw_zeroed` が false・`yaw_deg` が null・`boot_id` が変わった直後は向き「不明」**（hve `H-V14`） |
+| （映像） | カメラモジュール `:8080/stream` | MJPEG | 前回のまま（見ている表示があるときだけ 1 本） |
+
+- **人が動かしているか**: 昇降部・カメラモジュールの `owner_operator` が `human`（`owner` が `ui`）なら「人」。`auto` なら `owner_name`（`fk`・`ss`・`fk-arm`）で画像認識・測定に分ける。
+- **カメラモジュールが `SAVE`（省電力）**の間は映像を止めている。映像の枠は「接続待ち」ではなく「休止中」として渡す（見せ方はデザインに返す。`DG-O23`）。
+
+## 3. 行き先と残りの距離（`DG-O16` の答えの案）
+
+th のモードごとに、行き先の出どころを決める。**どれも取れなければ `goal: null`**（推し量った行き先を作らない）。
+
+| th のモード | 行き先 | 名前 | 出どころの確かさ |
+| --- | --- | --- | --- |
+| `AUTO_MEASURE` | `/system/effect` の `measure_goal`（最後に受けたもの） | fk `AutoState.panel_id` を「盤 N」に | 確か。**dg が後から繋いで取りこぼしたら**、`/plan` の終点を使う（下） |
+| `PANEL_NAV`・`AT_PANEL` | **`/plan` の終点に 0.5 m 以内で最も近い `PANEL` のピン** | ピンの `name` | **推し量り。**th は選んだピンをサービスの要求で受けるだけで、トピックに出していない。**th への申し送り**（行き先のピン ID を `/system/state` か別のトピックに出してほしい） |
+| `HOME_NAV`・`PREP`（戻る） | `kind == HOME` のピン | 「待機場所」 | 確か（th と同じ決め方。venue_navigator `_current_goal`） |
+| `SUMMON` | `/onsite/summon_goal` | 「呼んだ人のところ」 | 確か |
+| `REPLAY` | 経路の終点（`/route/preview` の最後。`odom` フレームなので地図に重ねない） | `/route/status` の `current.name` | 名前だけ確か。位置は出さない |
+| それ以外 | `null` | — | — |
+
+- **残りの距離**: `route`（`/plan`）が今の行き先と終点が 0.5 m 以内で合っていれば、**機体にいちばん近い点から終点までの道のりの長さ**。合っていなければ**直線の距離**とし、`"basis":"line"` を付けて渡す（見せ方を変えるかはデザインに返す）。
+- 0.5 m（`goal_match_m`）は仮値。
+
+## 4. いま開いている操作画面（`DG-O12` の答えの案）
+
+**th の `/ui/active_screen` に、th の画面と fk の画面の両方が載っている**（fk の画面は `client_id` が `fk-` で始まり、`screen_id` は自律測定 `S-60`・お立会 `S-21`。th `DetailedDesign-measure.md` §4）。hve の画面は載らない。
+
+| 順 | 条件 | 面 | 根拠 |
+| --- | --- | --- | --- |
+| 1 | 非常停止・安全のための停止 | （面より優先。プログラム仕様書 §4.2） | — |
+| 2 | 昇降部かカメラモジュールの持ち主が人（`owner_operator == "human"`） | **hve** | 人が hve の画面で昇降・カメラを動かしている |
+| 3 | `/ui/active_screen` の端末のうち、`interacting` が真で `last_input` が `screen_active_window_s`（仮 10 s）以内のものがあれば、**`last_input` がいちばん新しい端末**で決める: `client_id` が `fk-` → **fk**、それ以外 → **th** | fk／th | th の「使用中」の数え方と同じ（th `DetailedDesign-safety.md` の `ui_active_window_s`） |
+| 4 | 3 が無く、fk の段が `IDLE` 以外 | **fk** | 前回の暫定（状態から推し量る） |
+| 5 | それ以外 | **th** | プログラム仕様書 §4.2（分からないときは th） |
+
+- **揺らさない**: 決めた面が `screen_settle_s`（仮 2.0 s）続いてから渡す（今の `scene_settle_s` と同じ作り）。
+- **hve の画面を開いているだけ（動かしていない）は分からない。**hve は「前に出ている」を外へ出していない。ここまでで足りなければ hve への申し送り（`DG-O12` の (a)）。
+- 第 2 案の「区切り」（走行・カメラ・測定。`DG-O21`）を面で決めるか場面で決めるかはデザインの決定待ち。どちらでも `snapshot` に `screen` と `scene` の両方を載せるので、表示側で選べる。
+
+## 5. 重いもの
+
+| もの | 大きさの目安 | 間引き方 |
+| --- | --- | --- |
+| 地図 `/map` | 数百 KB／回。地図作りの間は 1 Hz 程度で届く | 前回のまま（最新だけ持ち、2 s ごとに PNG に。`map.version` を上げ、表示は取り直す） |
+| 経路 `/plan` | 数百点 | 計算したときだけ届く。表示へは**0.1 m おきに間引いた点**（最大 300 点）を `route.points` で渡す。変わったときだけ |
+| LiDAR `/scan`（`DG-O7`。第 2 案） | 1080 点・10 Hz 程度 | **案**: 2 Hz に落とし、5 点に 1 点（216 点）にし、TF（スキャンの時刻の `map`→レーザー）で地図の座標にして、**`/ws` に別の種類 `{"t":"scan"}`** で送る（`snapshot` に混ぜない）。`DG-O7` が「見せる」に決まるまで購読しない |
+| 映像 | 480p MJPEG | 前回のまま。見ている表示が 0 なら切る |
+
+## 6. 読むだけを試験で縛る（`DG-P1`）
+
+`tests/test_readonly.py`（新設）。**ソースの文字列を走査する**（rclpy が無い Windows でも回る）。
+
+| 確かめること | 方法 |
+| --- | --- |
+| ROS 2 の発行・サービス・アクションのクライアントを作らない | `dg/` の全 `.py` に `create_publisher`・`create_client`・`ActionClient`・`create_service` が無い |
+| WS で送るのは `hello` だけ | `hve_lift.py`・`hve_cam.py` の `send_str`・`send_json` がそれぞれ 1 か所で、送るものが `HELLO` の定数だけ |
+| HTTP は GET だけ | `dg/` に `.post(`・`.put(`・`.delete(`・`method="POST"` が無い |
+| 繋がない相手が出てこない | `dg/` と `config/` に `/ws/pc`・`/ws/ui`・`fk-arm`・`:9090`・`:9091`・`/system/trigger`・`/measure/command`・`/fk/auto/command`・`api/witness/` が無い |
+| `/ws` に来たものを捨てる | 前回の試験のまま（`test_server.py`） |
+
+あわせて、**実機に繋いだあとに** th の側から確かめる: `ros2 node info /dg_collector` の Publishers が `/rosout`・`/parameter_events` 以外に無い、Service Servers は rclpy の既定（パラメータ）だけ、Action Clients が無い（§7 の各段）。
+
+## 7. 繋ぐ順番
+
+**各段で、表示を見るのと同時に th の負荷（§8）を測る。**前の段が通るまで次へ進まない。
+
+| 段 | 相手 | `ROS_DOMAIN_ID` | 確かめること | 必要なもの |
+| --- | --- | --- | --- | --- |
+| R0 | なし（偽の情報源） | 79 | §6 の試験。直した変換（§2）の試験 | — |
+| R1 | **fk の sim**（`fake_th`・偽の昇降部・`fake_ss`。fk `sim.launch.py`） | sim に合わせる（78） | 自律測定 1 回分で、場面・行き先・盤の結果・`/ui/active_screen`（fk の画面）・`vision` が表示に出る | fk の sim を起こす手順（fk `DetailedDesign-sim.md`）。**th の実機と同じ PC で回すなら 78 で混線しないことを確かめる** |
+| R2 | **th の実機（止めたまま）** | 10 | `ros2 node info /dg_collector` が読むだけ（§6）。地図・位置・ピン・画面の前後が出る。**th の周期が落ちない**（§8） | ユーザーが th を起こしているとき。`th_robot` には触らない |
+| R3 | th の実機（走らせる） | 10 | 手動走行・試験（盤へ・待機場所へ）で、行き先・残りの距離・面の切り替えが合う。地図作りの間の負荷 | 同上。ユーザーが操作する |
+| R4 | hve（昇降部・カメラモジュール） | — | **申し送りの返事のあと。**`state.modules` に `dg` が `observe` で載る。人が昇降・カメラを動かすと hve の面に移る。映像の中継で UnitV2 の映像が落ちない | `DG-O10`・`DG-O11`・`DG-O15` の返事 |
+| R5 | 全部（リハーサル） | 10 | 自律測定・お立会の通し。1 つ落としても（コンテナを止める・WS を抜く）画面が止まらない | 発表会の前 |
+
+## 8. 負荷の測り方（`DG-P2`）
+
+th の PC（GPU なし）。**dg を起こす前と後で比べる**（同じ操作をそれぞれ 3 分）。
+
+| 測るもの | 方法 | 目安（案） |
+| --- | --- | --- |
+| dg の CPU・メモリ | `docker stats dg_robot` | CPU 1 コアの 15 % 以下・メモリ 300 MB 以下 |
+| th の周期 | `ros2 topic hz /system/state`・`/scan`・`/map`・`/safety/limiter_status`（20 Hz） | 前と後で 5 % 以上落ちない |
+| th の制御の遅れ | th の `obstacle_limiter` の `state_stale`・Nav2 の `controller_server` の「周期に間に合わない」警告が増えない | 0 件のまま |
+| 網 | 表示 1 台あたりの `/ws`・映像の帯域 | — |
+
+目安は仮値。**落ちたら dg のほうを削る**（購読を減らす・間引きを強める）。th 側を変えてもらわない。
+
+## 9. `/ws` に足すもの
+
+[DetailedDesign.md](DetailedDesign.md) §3 の `snapshot` に、次の区分を足す（届いていなければ `null`。鮮度は `sources` に足す）。
+
+```json
+{"screen":{"face":"fk","basis":"active_screen"},
+ "goal":{"name":"盤 2","x":1.8,"y":0.9,"yaw":1.57,"kind":"panel","basis":"effect","remaining_m":3.4,"remaining_basis":"path"},
+ "route":{"version":7,"points":[[0.1,0.2],[0.3,0.25]]},
+ "pins":[{"id":"pin-3","name":"盤 A","kind":"PANEL","x":2.0,"y":1.0,"yaw":1.57}],
+ "camera_pose":{"yaw_deg":88.5,"pitch_deg":-20.0,"known":true,"owner":"ss","operator":"auto","power":"ACTIVE"},
+ "lift":{"height_mm":820,"dir":"up","bottom":false,"owner_name":"ss","operator":"auto","busy_label":"画像認識で操作中","arm_out":false},
+ "witness":{"phase":"MEASURE","result":null}}
+```
+
+`sources` に足す鍵: `cam_state`（カメラモジュールの状態）・`witness`。`screen.basis` は `active_screen`／`owner`（hve の持ち主）／`state`（推し量り）／`default`。
+
+## 10. 設定（`dg.json` に足す鍵）
+
+| 鍵 | 既定 | 意味 |
+| --- | --- | --- |
+| `hve_cam_ws` | `true` | 昇降部の `modules` から引いたカメラモジュールの状態を読むか。**取り決めまで `false`**（`DG-O15`） |
+| `camera_host` | 空 | カメラモジュールの IP を直に与える（空なら昇降部の `modules` から） |
+| `witness_url` | 空 | fk のお立会の流れ（例 `http://127.0.0.1:8091/api/witness`）。空なら読まない |
+| `screen_active_window_s`・`screen_settle_s` | 10.0・2.0 | §4 |
+| `goal_match_m` | 0.5 | §3 |
+| `scan_hz`・`scan_step` | 0（読まない）・5 | §5 |
