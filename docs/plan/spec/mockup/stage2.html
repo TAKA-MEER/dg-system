@@ -725,6 +725,51 @@ function buildMap() {
   }
   mapImg = off;
 }
+/* LiDAR の点群（偽。機体から壁と盤へ光線を飛ばして当たった所）。薄く出し、回る走査線が通った所だけ強く光らせる */
+const LIDAR_N = 540, LIDAR_RANGE = 9, SWEEP_MS = 2400;
+let lidarPts = [], lidarAt = -1e9;
+function lidarSegs() {
+  const segs = [];
+  for (let i = 0; i < FLOOR.length; i++) segs.push([FLOOR[i], FLOOR[(i + 1) % FLOOR.length]]);
+  for (const p of PANELS) {
+    const a = [p.x - .35, p.y - .43], b = [p.x + .35, p.y - .43], c = [p.x + .35, p.y + .43], d = [p.x - .35, p.y + .43];
+    segs.push([a, b], [b, c], [c, d], [d, a]);
+  }
+  return segs;
+}
+const LIDAR_SEGS = lidarSegs();
+function scanLidar() {
+  lidarPts = [];
+  for (let i = 0; i < LIDAR_N; i++) {
+    const ang = i / LIDAR_N * Math.PI * 2, dx = Math.cos(ang), dy = Math.sin(ang);
+    let best = LIDAR_RANGE;
+    for (const [[x1, y1], [x2, y2]] of LIDAR_SEGS) {   // 光線と線分の交わり
+      const ex = x2 - x1, ey = y2 - y1, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const qx = x1 - R.x, qy = y1 - R.y, d = (qx * ey - qy * ex) / den, u = (qx * dy - qy * dx) / den;
+      if (d > .15 && u >= 0 && u <= 1 && d < best) best = d;
+    }
+    if (best < LIDAR_RANGE) { const d = best + (Math.random() - .5) * .04; lidarPts.push([R.x + dx * d, R.y + dy * d, ang]); }
+  }
+}
+function drawLidar(c, t, rx, ry, col) {
+  if (t - lidarAt > 120) { lidarAt = t; scanLidar(); }
+  const sweep = (t / SWEEP_MS % 1) * Math.PI * 2, rr = LIDAR_RANGE * mapScale;
+  // 走査線の後ろに尾を引く扇（地図の上は y が下向きなので、世界の角度 a は画面の -a）
+  c.save(); c.beginPath(); FLOOR.forEach(([x, y], i) => c[i ? "lineTo" : "moveTo"](...P(x, y))); c.closePath(); c.clip();   // 会場の床の中だけ
+  const g = c.createConicGradient(-sweep, rx, ry);
+  g.addColorStop(0, rgba(col, .18)); g.addColorStop(.16, rgba(col, 0)); g.addColorStop(1, rgba(col, 0));
+  c.fillStyle = g; c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.fill();
+  c.strokeStyle = rgba(col, .55); c.lineWidth = 2; c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + Math.cos(sweep) * rr, ry - Math.sin(sweep) * rr); c.stroke();
+  c.restore();
+  // 点群: いつもは薄く、走査線が通ってからの時間で明るさと大きさを落とす
+  for (const [x, y, a] of lidarPts) {
+    const age = ((sweep - a) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);   // 0＝いま通った
+    const k = Math.max(0, 1 - age / .35) ** 2, [px, py] = P(x, y);
+    if (k > .02) { c.fillStyle = rgba(col, .18 * k); c.beginPath(); c.arc(px, py, 3 + 7 * k, 0, 7); c.fill(); }
+    c.fillStyle = rgba(col, .3 + .7 * k); const r = 1.7 + 1.8 * k; c.fillRect(px - r, py - r, r * 2, r * 2);
+  }
+}
 function drawMap(t) {
   buildMap(); if (!mapImg) return;
   const c = mctx; c.drawImage(mapImg, 0, 0);
@@ -751,8 +796,8 @@ function drawMap(t) {
     const a = R.trail[i - 1], b = R.trail[i];
     c.strokeStyle = rgba(C.blue, i / R.trail.length * .5); c.lineWidth = 6; c.beginPath(); c.moveTo(...P(a[0], a[1])); c.lineTo(...P(b[0], b[1])); c.stroke();
   }
-  const [rx, ry] = P(R.x, R.y), q = (t / 1100) % 1, me = S.manual ? C.orange : C.blue;
-  c.strokeStyle = rgba(me, 1 - q); c.lineWidth = 3; c.beginPath(); c.arc(rx, ry, 14 + q * 44, 0, 7); c.stroke();
+  const [rx, ry] = P(R.x, R.y), me = S.manual ? C.orange : C.blue;
+  drawLidar(c, t, rx, ry, me);
   c.save(); c.translate(rx, ry); c.rotate(-R.yaw);
   const fan = c.createRadialGradient(0, 0, 0, 0, 0, 3 * mapScale); fan.addColorStop(0, rgba(me, .2)); fan.addColorStop(1, rgba(me, 0));
   c.fillStyle = fan; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 3 * mapScale, -0.8, 0.8); c.closePath(); c.fill();
