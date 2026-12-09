@@ -47,7 +47,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 .lead i { position: relative; width: 13px; height: 13px; border-radius: 50%; background: var(--scene); transition: background-color .5s; }
 .lead i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--scene); animation: ring 1.8s ease-out infinite; }
 @keyframes ring { from { transform: scale(1); opacity: .8; } to { transform: scale(2.8); opacity: 0; } }
-.title { font-size: 72px; font-weight: 700; line-height: 1.15; letter-spacing: .02em; margin-top: 8px; min-height: 1.15em; position: relative; transition: color .4s; word-break: auto-phrase; }
+.title { font-size: 72px; font-weight: 700; line-height: 1.15; letter-spacing: .02em; margin-top: 8px; min-height: 1.15em; position: relative; transition: color .4s; white-space: nowrap; }   /* 折り返さない。収まらないときは字を小さくする（setScene） */
 .title .ch { display: inline-block; animation: chIn .6s var(--ease) both; }
 .title .old { position: absolute; left: 0; top: 0; right: 0; }
 .title .old .ch { animation: chOut .35s var(--ease) both; }
@@ -488,10 +488,12 @@ function applyLayout(animate, prevSide = S.side) {
     }
   }
 }
+/* 案内のキャラクター: 手を差し出す絵は自律で走る・測るとき、タブレットの絵は人が操作するときとカメラ・昇降機の区切り */
+function charaSet() { $("chara").classList.toggle("auto", !S.manual && S.mode !== "camera"); }
 function setMode(mode) {
   if (mode === S.mode) return;
   const prev = S.side;
-  S.mode = mode; S.side = S.side === "L" ? "R" : "L";
+  S.mode = mode; charaSet(); S.side = S.side === "L" ? "R" : "L";
   applyLayout(true, prev); camState.k = 0; camState.from = snapshot(); camState.sideMove = true;
 }
 
@@ -771,6 +773,8 @@ function setScene(title, detail) {
   const wrap = document.createElement("span"); wrap.className = "new";
   [...title].forEach((c, i) => { const s = document.createElement("span"); s.className = "ch"; s.textContent = c === " " ? " " : c; s.style.animationDelay = (0.18 + i * 0.035) + "s"; wrap.appendChild(s); });
   el.appendChild(wrap);
+  const fit = el.clientWidth / wrap.offsetWidth;   // 題の欄に 1 行で収まる大きさまで字を縮める
+  if (fit < 1) wrap.style.fontSize = Math.floor(72 * fit) + "px";
   const d = $("detail"); d.style.opacity = 0;
   setTimeout(() => { d.textContent = detail; d.style.opacity = 1; }, 380);
   caption(title);
@@ -846,7 +850,7 @@ async function runDemo() {
 
 /* 手動操作（人が画面とコントローラで動かしている間。区切りは走行とカメラだけ） */
 function setManual(on) {
-  S.manual = on; $("chara").classList.toggle("auto", !on);
+  S.manual = on; charaSet();
   $("legDest").style.display = on ? "none" : ""; $("legMe").style.background = on ? "var(--orange)" : "var(--blue)";   // 手動では目的地を出さず、機体の印はオレンジ
   if (camState.to === "drive") swapTag();
 }
