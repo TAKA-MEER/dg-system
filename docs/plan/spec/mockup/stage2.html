@@ -725,7 +725,7 @@ function buildMap() {
   }
   mapImg = off;
 }
-/* LiDAR の点群（偽。機体から壁と盤へ光線を飛ばして当たった所）。薄く出し、回る走査線が通った所だけ強く光らせる */
+/* LiDAR の点群（偽。機体から壁と盤へ光線を飛ばして当たった所）。薄く出し、回る走査線が通った所だけ赤く光らせる（大きさは変えない） */
 const LIDAR_N = 540, LIDAR_RANGE = 9, SWEEP_MS = 2400;
 let lidarPts = [], lidarAt = -1e9;
 function lidarSegs() {
@@ -766,8 +766,8 @@ function drawLidar(c, t, rx, ry, col) {
   for (const [x, y, a] of lidarPts) {
     const age = ((sweep - a) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);   // 0＝いま通った
     const k = Math.max(0, 1 - age / .35) ** 2, [px, py] = P(x, y);
-    if (k > .02) { c.fillStyle = rgba(col, .18 * k); c.beginPath(); c.arc(px, py, 3 + 7 * k, 0, 7); c.fill(); }
-    c.fillStyle = rgba(col, .3 + .7 * k); const r = 1.7 + 1.8 * k; c.fillRect(px - r, py - r, r * 2, r * 2);
+    c.fillStyle = rgba(col, .3); c.fillRect(px - 2.5, py - 2.5, 5, 5);   // 大きさは変えない
+    if (k > .02) { c.fillStyle = rgba(C.red, k); c.fillRect(px - 2.5, py - 2.5, 5, 5); }   // 走査線が通った所は赤
   }
 }
 function drawMap(t) {
