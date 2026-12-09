@@ -51,13 +51,13 @@ th-system [ImplementationPlan.md](../../../th-system/docs/plan/ImplementationPla
 | `WP-REAL-05` | hve: 昇降部の `state.modules`・`arm` の読み取り、カメラモジュールの状態（`hve_cam.py`。向き・持ち主・省電力）、カメラの IP を `modules` から引く（[-real](detailed/DetailedDesign-real.md) §2.4） | 読み取りは**自動試験あり**。接続は**未検証**（hve 了承済み `DG-D14`） |
 | `WP-REAL-06` | fk のお立会の流れ（`fk_witness.py`。GET だけ） | 読み取りは**自動試験あり**。接続は**未検証**（fk 了承済み。設定 `witness_url` で入れる） |
 | `WP-REAL-07` | 偽の情報源を §2 の新しい区分に合わせる（表示が実機と同じ形を受けるように） | **自動試験あり**（偽の情報源が `effect_goal`・`route`・`screens`・`camera_pose` を出す） |
-| `WP-REAL-08` | 繋ぐ順番 R1〜R5 と負荷の測定（[-real](detailed/DetailedDesign-real.md) §7・§8） | 未着手 |
+| `WP-REAL-08` | 繋ぐ順番 R1〜R5 と負荷の測定（[-real](detailed/DetailedDesign-real.md) §7・§8） | **R1 は途中まで**（2026-12-09。5 つの相手から届く・場面と面・読むだけを sim で確認。sim の ss が配置図を作れず GOAL 以降は未確認。[-real](detailed/DetailedDesign-real.md) §12） |
 
 ## 6. 次にやること
 
 | # | 作業 | 状態 |
 | --- | --- | --- |
-| 1 | **fk の sim に繋ぐ（R1）**。起こす前に fk のユーザーに声をかける（PC を共有）。domain 78・UDP だけ（[-real](detailed/DetailedDesign-real.md) §7） | 未着手 |
+| 1 | **R1 の流し直し**: fk から「ss と hve の寸法のずれが直った」と知らせが来たら、sim を起こして自律測定を最後まで流し、行き先・残りの距離・盤の結果・dg の CPU（TF を止めたあと）を確かめる | 待ち（fk の知らせ） |
 | 2 | hve-system へ申し送り（昇降部・カメラモジュールへ `observe` で 1 本ずつ・映像の中継） | **了承**（2026-12-09。hve `703479f`。`DG-D14`） |
 | 2a | **th-system へ申し送り**: 試験の「盤へ」（`PANEL_NAV`）で選んだピンの ID を、状態として外に出してほしい（いまはサービスの要求で受けるだけ。dg は `/plan` の終点から推し量っている。spec `DG-O16`） | **済み**（th main `c6a7f7ed`。`/onsite/panel_goal`）。dg は読む形を作った（`b094acb` ほか）。実物は R2・R3 で確かめる |
 | 2b | **fk-system へ申し送り**: dg がお立会の仮の流れの `GET /api/witness` を 0.5 s ごとに読んでよいか（`DG-O22`）。`AutoState.goal_*`（案）を入れる予定があるか。腕の角度を外に出す予定があるか（`DG-O24`） | **返事あり**（2026-12-09。witness の GET は可。goal・腕の角度を出す計画は無い。[-real](detailed/DetailedDesign-real.md) §11） |

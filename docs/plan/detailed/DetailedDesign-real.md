@@ -244,3 +244,18 @@ th の PC（GPU なし）。**dg を起こす前と後で比べる**（同じ操
 | fk | `GET /api/witness` 0.5 s ごとは可（形は保証しない・W-3・W-4 の欄は中間発表のあと消える）。`AutoState.goal_*` を入れる計画は無い。腕の角度を外へ出す予定は無い（腕の制御器の USB シリアルも開かないこと）。sim は th の本物の Gazebo＋Nav2・domain 78 | 欄を拾い読みにし、無ければ None。§7 R1 を直した。`DG-O24` は `arm_out`・`arm_stowed`・お立会の間は witness の `arm_*` で見せる |
 | ss | 購読は問題なし。版は **`"4"`**。feedback は段が変わるときに 1 回だけ | 知っている版を 4 にした |
 | th | `PANEL_NAV` の行き先のピンを出すのは **承認された**（th spec `51c7e5df`。`/onsite/panel_goal`・`PanelArrival`・transient_local。main にマージ `c6a7f7ed`。launch_testing で確認済み・実機は未確認〔th R-117〕）。`/system/effect` は volatile、`/ui/active_screen` は開いている画面が無いと何も来ない、`/safety/limiter_status` は best_effort | `/onsite/panel_goal` を先に読むようにした（無ければ推し量りに戻る）。実物での確認は R2・R3 で |
+
+## 12. R1（fk の sim）の結果（2026-12-09）
+
+fk のユーザーの承認を得て、fk の sim（th `4c26c3be` の Gazebo＋Nav2・hve の偽物・ss・fk）を起こし、dg を domain 78・`config/sim.json` で繋いだ。**自律測定は最後まで流れなかった**（下の 1）。
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| 5 つの相手から届くか | **届いた**: th（`/system/state`・`/measure/status` の位置・`/map`）・fk（`AutoState`・`Layout`）・ss（status・feedback の `RAISING`）・偽の昇降部（`modules` に `dg` が載った）・偽のカメラモジュール（向き・`yaw_home`）。型は th の main を使い、sim の th（`4c26c3be`）と通信の形が同じことを確かめた（差はコメントと dg が読まない `MapSessionStatus` だけ） |
+| 場面・面 | `idle` → `raise` → `survey` → `select` と出た。面は fk の画面の申告（`/ui/active_screen`。`client_id` `fk-…`）で fk に移った（`basis: active_screen`） |
+| 読むだけ | `ros2 node info /dg_collector`: 発行は `/rosout`・`/parameter_events` だけ、Service Clients 0、Action Clients に `/ss/locate/panels` が**出る**（feedback の隠しトピックを購読しているので、ROS 2 の一覧が名前から推し量って出すだけ。ゴールを送る口は無い） |
+| 行き先・残りの距離・盤の結果 | **確かめられなかった**（1 のため GOAL に進まない） |
+
+1. **sim の ss が配置図を作れず、SELECT で止まる**（`survey_reason: camera_too_low`）。dg を繋がなくても同じ。原因は fk が切り分けた: hve の偽の昇降部が WP-LIFT-24（hve `b338e8a`）で上端 1145 mm になり、ss が出す 1300 mm への `goto` を `TARGET_RANGE` で断る（ss はそれを天井として扱う）。**ss の `camera_height_offset_m` が hve の新しい寸法に追従していない。**3 システムで決めること（fk のユーザーに上げた）。直ったら fk が知らせ、R1 を流し直す。
+2. **dg の CPU が 1 コアの 21〜26%**（目安 15% を超えた）。`/tf` が 86 Hz 届き、使っていない TF を Python で受け続けていたため。**TF は `/measure/status` が 3 s 来ない間だけ受けるように直した**（`ros.py`）。直したあとの数字は R1 の流し直しで測る。
+3. **起動のたびに型を C++ でビルドしていた**（数分 1 コアを埋める。th と同じ PC なので `DG-P2` に反する）。ビルドの結果を volume `dg_msgs_ws` に残し、型のソースのハッシュが同じならビルドしない・ビルドするときは `nice 19`・1 並列にした（`scripts/run.sh`）。初回 276 s、2 回目 3 s。**th の型が変わったら（th が `git pull` したら）次の起動で 1 回ビルドが走る。**th が動いている間の再起動は避ける。
