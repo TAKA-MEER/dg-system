@@ -217,3 +217,10 @@ def test_conv_panel_goal():
     g = ros.conv_panel_goal(NS(panel_id="pin-3", pose=pose))
     assert g["panel_id"] == "pin-3" and (g["x"], g["y"]) == (1.0, 2.0) and abs(g["yaw"] - 0.3) < 1e-9
     assert ros.conv_panel_goal(NS(panel_id="", pose=pose)) is None
+
+
+def test_camera_stream_url_drops_ws_port():
+    from dg.__main__ import camera_stream_url
+    assert camera_stream_url("192.168.5.129") == "http://192.168.5.129:8080/stream"
+    assert camera_stream_url("127.0.0.1:18000") == "http://127.0.0.1:8080/stream"
+    assert camera_stream_url("") == ""

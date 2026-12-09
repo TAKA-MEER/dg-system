@@ -1,0 +1,7 @@
+{
+  "sources": ["ros", "hve_lift"],
+  "hve_lift_url": "ws://127.0.0.1:18080/ws/module",
+  "camera_url": "auto",
+  "camera_host": "127.0.0.1:18000",
+  "witness_url": ""
+}

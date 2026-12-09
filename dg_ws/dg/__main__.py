@@ -66,7 +66,9 @@ async def main_async(cfg) -> None:
 
 def camera_stream_url(host: str) -> str:
     """カメラモジュールの映像（hve -protocol §1）。場所が分からなければ空。"""
-    return f"http://{host}:8080/stream" if host else ""
+    if not host:
+        return ""
+    return f"http://{host.rsplit(':', 1)[0] if ':' in host else host}:8080/stream"  # WS のポートは外す
 
 
 def main() -> None:
