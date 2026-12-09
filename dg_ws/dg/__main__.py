@@ -42,8 +42,9 @@ async def main_async(cfg) -> None:
             relay.set_url(camera_stream_url(ip))
 
     if "fake" in cfg["sources"]:
-        from .sources.fake import FakeSource
-        tasks.append(asyncio.ensure_future(FakeSource(hub, cfg["fake_speed"]).run()))
+        from .sources.fake import FakeSource, FakeWitnessSource
+        cls = FakeWitnessSource if cfg["fake_scenario"] == "witness" else FakeSource
+        tasks.append(asyncio.ensure_future(cls(hub, cfg["fake_speed"]).run()))
     if lifting:
         from .sources.hve_lift import HveLiftSource
         tasks.append(asyncio.ensure_future(HveLiftSource(hub, cfg["hve_lift_url"], on_camera_ip=on_camera_ip).run()))
@@ -76,8 +77,10 @@ def main() -> None:
     ap.add_argument("--config", help="設定ファイル（JSON）")
     ap.add_argument("--port", type=int, dest="web_port")
     ap.add_argument("--fake", action="store_true", help="偽の情報源だけで動かす")
+    ap.add_argument("--scenario", choices=["auto", "witness"], dest="fake_scenario",
+                    help="偽の情報源の筋書き（witness: お立会試験を模した実演）")
     args = ap.parse_args()
-    overrides = {"web_port": args.web_port}
+    overrides = {"web_port": args.web_port, "fake_scenario": args.fake_scenario}
     if args.fake:
         overrides["sources"] = ["fake"]
     cfg = config_mod.load(args.config, **overrides)

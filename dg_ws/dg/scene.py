@@ -26,7 +26,27 @@ SCENES: Dict[str, tuple] = {
     "finish": ("測定が終わりました", "測った盤 {done} 面・測れなかった盤 {skipped} 面。"),
     "lift": ("昇降機を{verb}ています", "{label}"),
     "idle": ("待機中", "次の指示を待っています。"),
+    # 自律測定以外（デザイン仕様書 §2.1 の後半の表。案 DG-O17）
+    "manual": ("人が操作して走らせています", "コントローラで、ロボットを動かしています。"),
+    "follow": ("人について走っています", "前を歩く人を見分けて、後ろをついて走ります。"),
+    "replay": ("覚えた道を走っています", "前に人が走らせた道を、自分でたどります。"),
+    "panel_nav": ("{panel} へ向かっています", "前日に作った地図をたよりに、盤の前まで自分で走ります。"),
+    "at_panel": ("{panel} の前に着きました", "盤の前で止まり、次の作業を待っています。"),
+    "home": ("待機場所へ戻っています", "決めておいた待機場所まで、自分で走ります。"),
+    "summon": ("呼ばれた場所へ向かっています", "指定された場所まで、自分で走ります。"),
+    "camera_view": ("カメラで盤の上を見ています", "人が画面でカメラを動かし、盤の上を確かめています。"),
 }
+
+# th のモード → 場面（デザイン §2.1 の後半）。ESTOP・CARRY は前のモードで見る
+TH_MODE_SCENES = {
+    "MANUAL": "manual", "TEACH_MANUAL": "manual",
+    "FOLLOW": "follow", "TEACH_FOLLOW": "follow",
+    "REPLAY": "replay",
+    "PANEL_NAV": "panel_nav", "AT_PANEL": "at_panel",
+    "HOME_NAV": "home", "SUMMON": "summon",
+}
+# fk のお立会の流れ（fk witness.py）。この間は「測定する」（デザイン §2.1: お立会の測定は「測定する」を使う）
+WITNESS_IDLE = ("", "IDLE", "DONE")
 
 VISION_STEPS = {"RAISING": "raise", "SCANNING": "scan", "ESTIMATING": "estimate"}
 PHASE_SCENES = {
@@ -70,55 +90,78 @@ def _source_of(section: str) -> str:
     return {
         "robot": "th", "pose": "th", "map": "th",
         "measure": "fk", "layout": "fk", "results": "fk",
-        "vision": "ss", "lift": "lift",
+        "vision": "ss", "lift": "lift", "camera_pose": "cam_state", "witness": "witness",
     }.get(section, section)
 
 
-def decide(state: Dict[str, Any], fresh: Dict[str, bool]) -> Dict[str, Any]:
+def decide(state: Dict[str, Any], fresh: Dict[str, bool], goal: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """場面を決める。
 
     state: 区分名 → 値（`robot`・`measure`・`vision`・`lift`・`results` …）
     fresh: 情報源名（`th`・`fk`・`ss`・`lift`）→ 新しいか
+    goal: 決めた行き先（derive.resolve_goal）。th の試験の流れで盤の名前に使う
     """
     sec_fresh = {s: fresh.get(_source_of(s), False) for s in state}
     robot = _fresh(state, sec_fresh, "robot")
     measure = _fresh(state, sec_fresh, "measure") or {}
     vision = _fresh(state, sec_fresh, "vision") or {}
     lift = _fresh(state, sec_fresh, "lift") or {}
+    camera = _fresh(state, sec_fresh, "camera_pose") or {}
+    witness = _fresh(state, sec_fresh, "witness") or {}
     results = state.get("results") or []
 
     phase = (measure.get("phase") or "").upper()
-    panel = measure.get("panel_id") or None
+    key = _decide_key(robot, phase, vision, lift, camera, witness)
 
-    key = _decide_key(robot, phase, vision, lift)
+    # 盤の名前: 自律測定は fk の panel_id、th の試験の流れ・お立会は th の行き先（derive）
+    if phase not in ("", "IDLE"):
+        panel = measure.get("panel_id") or None
+        name = panel_label(panel) if panel else None
+    else:
+        panel = (goal or {}).get("panel_id") if (goal or {}).get("kind") == "panel" else None
+        name = (goal or {}).get("name") if (goal or {}).get("kind") == "panel" else None
     title_t, detail_t = SCENES[key]
     done = sum(1 for r in results if r.get("result") == "DONE")
     skipped = sum(1 for r in results if r.get("result") == "SKIPPED")
     lift_dir = lift.get("dir")
     fmt = {
-        "panel": panel_label(panel),
+        "panel": name or "盤",
         "done": done,
         "skipped": skipped,
         "verb": "上げ" if lift_dir == "up" else "下げ",
         "label": lift.get("busy_label") or "",
     }
+    title = title_t.format(**fmt)
+    if not name:  # 盤が分からないときは「盤へ向かっています」（間の空白を詰める）
+        title = title.replace("盤 ", "盤")
     return {
         "key": key,
-        "title": title_t.format(**fmt),
+        "title": title,
         "detail": detail_t.format(**fmt),
-        "panel": panel if key in ("goal", "recheck", "measure") else None,
+        "panel": panel if key in ("goal", "recheck", "measure", "panel_nav", "at_panel") else None,
     }
 
 
-def _decide_key(robot, phase: str, vision: Dict[str, Any], lift: Dict[str, Any]) -> str:
+def _th_mode(robot: Dict[str, Any]) -> str:
+    mode = robot.get("mode") or ""
+    return (robot.get("prev_mode") or "") if mode in ("ESTOP", "CARRY") else mode
+
+
+def _decide_key(robot, phase: str, vision: Dict[str, Any], lift: Dict[str, Any],
+                camera: Optional[Dict[str, Any]] = None, witness: Optional[Dict[str, Any]] = None) -> str:
+    camera = camera or {}
+    witness = witness or {}
+    wphase = (witness.get("phase") or "").upper()
     if robot is None:
         return "offline"
     if robot.get("estop"):
         return "estop"
     faults = robot.get("faults") or []
-    if phase == "HALTED" or any(f.get("severity") == "CRITICAL" for f in faults):
+    th_paused = (robot.get("state") or "").upper() == "PAUSE"
+    if (phase == "HALTED" or wphase == "HALT" or any(f.get("severity") == "CRITICAL" for f in faults)
+            or (th_paused and robot.get("pause_reason") == "fault")):
         return "halted"
-    if phase == "PAUSED":
+    if phase == "PAUSED" or th_paused:
         return "paused"
     if phase == "REENTRY":
         return "reentry"
@@ -134,6 +177,19 @@ def _decide_key(robot, phase: str, vision: Dict[str, Any], lift: Dict[str, Any])
             return "survey"
     if phase in PHASE_SCENES:
         return PHASE_SCENES[phase]
+
+    # お立会の測定（fk のお立会の流れが動いている間。盤の前で天面の中央 1 点を測る）
+    if wphase not in WITNESS_IDLE:
+        return "measure"
+    mode = _th_mode(robot)
+    if mode in ("PANEL_NAV", "HOME_NAV", "SUMMON", "MANUAL", "TEACH_MANUAL", "FOLLOW", "TEACH_FOLLOW", "REPLAY") \
+            or (mode == "PREP" and (robot.get("state") or "").upper() == "RETURN"):
+        return TH_MODE_SCENES.get(mode, "home")
+    # 盤の前・待機中に、人が画面でカメラを動かしている
+    if camera.get("operator") == "human":
+        return "camera_view"
     if lift.get("dir") in ("up", "down"):
         return "lift"
+    if mode == "AT_PANEL":
+        return "at_panel"
     return "idle"

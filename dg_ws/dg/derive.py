@@ -70,9 +70,18 @@ def _first_pin(pins: Sequence[Dict[str, Any]], kind: str):
     return next((p for p in pins if p.get("kind") == kind), None)
 
 
-def _goal(name, x, y, yaw, kind, basis) -> Dict[str, Any]:
+def _goal(name, x, y, yaw, kind, basis, panel_id=None) -> Dict[str, Any]:
     return {"name": name, "x": float(x), "y": float(y), "yaw": None if yaw is None else float(yaw),
-            "kind": kind, "basis": basis}
+            "kind": kind, "basis": basis, "panel_id": panel_id}
+
+
+def pin_label(pins: Sequence[Dict[str, Any]], pin_id: str) -> Optional[str]:
+    """th の盤のピンを「盤 N」と呼ぶ（N は th の盤の並び〔/onsite/pins の順〕で 1 から。デザイン §2.1「盤は数字で呼ぶ」）。"""
+    panels = [p for p in pins if p.get("kind") == "PANEL"]
+    for i, p in enumerate(panels, 1):
+        if p.get("id") == pin_id:
+            return f"盤 {i}"
+    return None
 
 
 def resolve_goal(robot: Optional[Dict[str, Any]], measure: Optional[Dict[str, Any]],
@@ -94,26 +103,27 @@ def resolve_goal(robot: Optional[Dict[str, Any]], measure: Optional[Dict[str, An
     goal = None
 
     if mode == "AUTO_MEASURE":
-        name = panel_label(measure.get("panel_id")) if measure.get("panel_id") else None
+        pid = measure.get("panel_id") or None
+        name = panel_label(pid) if pid else None
         g = measure.get("goal")  # fk が AutoState.goal_* を足したらこちらが先（fk names §4.1 の案）
         if g:
-            goal = _goal(name, g["x"], g["y"], g.get("yaw"), "panel", "fk")
+            goal = _goal(name, g["x"], g["y"], g.get("yaw"), "panel", "fk", pid)
         elif effect_goal:
-            goal = _goal(name, effect_goal["x"], effect_goal["y"], effect_goal.get("yaw"), "panel", "effect")
+            goal = _goal(name, effect_goal["x"], effect_goal["y"], effect_goal.get("yaw"), "panel", "effect", pid)
         elif route_end is not None:
-            goal = _goal(name, route_end[0], route_end[1], None, "panel", "plan")
+            goal = _goal(name, route_end[0], route_end[1], None, "panel", "plan", pid)
     elif mode in ("PANEL_NAV", "AT_PANEL") and panel_goal:
         # th が選んだピンを出している（/onsite/panel_goal）。AT_PANEL は着く前に受けたものを dg が残している。
         # 名前はピンの一覧から引く
-        pin = next((p for p in pins if p.get("id") == panel_goal["panel_id"]), None)
-        name = (pin or {}).get("name") or panel_goal["panel_id"]
-        goal = _goal(name, panel_goal["x"], panel_goal["y"], panel_goal.get("yaw"), "panel", "th")
+        pid = panel_goal["panel_id"]
+        goal = _goal(pin_label(pins, pid), panel_goal["x"], panel_goal["y"], panel_goal.get("yaw"), "panel", "th", pid)
     elif mode in ("PANEL_NAV", "AT_PANEL"):
         # th が行き先を出していない（th が古い・dg が着いたあとに繋いだ）ときは、経路の終点に近いピンから推し量る
         if route_end is not None:
             pin = _nearest_pin(pins, "PANEL", route_end[0], route_end[1], match_m)
             if pin is not None:
-                goal = _goal(pin.get("name") or None, pin["x"], pin["y"], pin.get("yaw"), "panel", "plan_pin")
+                goal = _goal(pin_label(pins, pin.get("id")), pin["x"], pin["y"], pin.get("yaw"), "panel", "plan_pin",
+                             pin.get("id"))
     elif mode == "HOME_NAV" or (mode == "PREP" and robot.get("state") == "RETURN"):
         pin = _first_pin(pins, "HOME")
         if pin is not None:

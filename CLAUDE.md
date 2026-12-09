@@ -58,7 +58,7 @@ spec に書くのは挙動の水準だけ。ファイル名・通信の形は `d
 
 - **他のリポジトリ（`../th-system` など）を書き換えない。**頼みごとは [ImplementationPlan.md](docs/plan/ImplementationPlan.md) §6 に「申し送り」として書き、ユーザーに渡す。
 - **`th_robot`・`fk_robot` コンテナはユーザーが実機作業中のことがある。**触らない。
-- **th の実機が動いている間に ROS 2 の試験を回すと、同じ `ROS_DOMAIN_ID` で混線する**（th-system 2026-09-23）。試験は 79 で回す。
+- **th の実機が動いている間に ROS 2 の試験を回すと、同じ `ROS_DOMAIN_ID` で混線する**（th-system 2026-09-23）。試験・sim は 80 で回す（2026-12-09 th のユーザー決定。77 は th のエージェント、78 は fk の sim、79 は th の実装管理担当の検証）。
 - 同じ PC の別コンテナから th を購読するには UDP だけの FastDDS のプロファイルが要る（`docker-compose.yml` で渡している）。
 
 ## コマンド
@@ -67,5 +67,6 @@ spec に書くのは挙動の水準だけ。ファイル名・通信の形は `d
 cd dg_ws
 ../.venv/Scripts/python -m pytest      # 試験（Windows。Linux は ../.venv/bin/python）
 ../.venv/Scripts/python -m dg --fake   # 偽の情報源で起こす（http://localhost:8092/）
+../.venv/Scripts/python -m dg --fake --scenario witness   # お立会試験を模した実演の筋書き（DG-D16）
 docker compose up --build              # 実機（th と同じ PC）
 ```

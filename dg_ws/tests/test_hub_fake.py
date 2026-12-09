@@ -117,3 +117,24 @@ def test_fake_autonomous_run_shows_fk_face_and_goal():
     assert goals and all(g["basis"] == "effect" for g in goals)
     assert any(g["remaining_basis"] == "path" for g in goals)
     assert goals[-1]["remaining_m"] < goals[0]["remaining_m"] or len({g["name"] for g in goals}) > 1
+
+
+def test_fake_witness_scenario():
+    from dg.sources.fake import FakeWitnessSource
+    clock = Clock()
+    hub = Hub(stale_s=3.0, history_size=500, clock=clock, screen_settle_s=2.0)
+    fake = FakeWitnessSource(hub, speed=1.0, rate_hz=10.0)
+    scenes, titles, faces = [], set(), []
+    for wait, sections in fake.frames():
+        for k, v in sections.items():
+            hub.update(k, v)
+        snap, _ = hub.tick()
+        if not scenes or scenes[-1] != snap["scene"]["key"]:
+            scenes.append(snap["scene"]["key"])
+        titles.add(snap["scene"]["title"])
+        if not faces or faces[-1] != snap["screen"]["face"]:
+            faces.append(snap["screen"]["face"])
+        clock.t += wait
+    assert scenes == ["idle", "panel_nav", "at_panel", "measure", "at_panel", "camera_view", "at_panel", "home", "idle"]
+    assert "盤 2 へ向かっています" in titles and "盤 2 を測定しています" in titles
+    assert faces == ["th", "fk", "hve", "th"]   # 測定の直後に人がカメラを動かすので、th を挟まない（落ち着くまで移さない）

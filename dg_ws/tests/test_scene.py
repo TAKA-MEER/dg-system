@@ -84,3 +84,53 @@ def test_idle():
 def test_skip_reason_text():
     assert skip_reason_text("no_path") == "通れる道が見つかりませんでした。"
     assert skip_reason_text("something_new") == "条件がそろいませんでした。"
+
+
+# --- お立会試験を模した実演の流れ（デザイン §2.1 の後半。DG-D16） ---
+
+LIVE = {"th": True, "fk": True, "ss": True, "lift": True, "cam_state": True, "witness": True}
+GOAL1 = {"kind": "panel", "name": "盤 1", "panel_id": "pin-1"}
+
+
+def test_th_test_modes():
+    for mode, key in (("PANEL_NAV", "panel_nav"), ("HOME_NAV", "home"), ("SUMMON", "summon"),
+                      ("MANUAL", "manual"), ("FOLLOW", "follow"), ("REPLAY", "replay")):
+        sc = decide({"robot": {"mode": mode, "state": "NAV"}}, LIVE, GOAL1)
+        assert sc["key"] == key, mode
+    sc = decide({"robot": {"mode": "PANEL_NAV", "state": "NAV"}}, LIVE, GOAL1)
+    assert sc["title"] == "盤 1 へ向かっています" and sc["panel"] == "pin-1"
+    sc = decide({"robot": {"mode": "AT_PANEL", "state": "NONE"}}, LIVE, GOAL1)
+    assert sc["title"] == "盤 1 の前に着きました"
+
+
+def test_unknown_panel_name_has_no_gap():
+    sc = decide({"robot": {"mode": "PANEL_NAV", "state": "NAV"}}, LIVE, None)
+    assert sc["title"] == "盤へ向かっています"
+
+
+def test_witness_flow_is_measure_and_halt_is_halted():
+    st = {"robot": {"mode": "AT_PANEL", "state": "WORKING"}, "witness": {"phase": "LIFT_UP"}}
+    sc = decide(st, LIVE, GOAL1)
+    assert sc["key"] == "measure" and sc["title"] == "盤 1 を測定しています"
+    st["witness"] = {"phase": "HALT"}
+    assert decide(st, LIVE, GOAL1)["key"] == "halted"
+    st["witness"] = {"phase": "DONE"}
+    assert decide(st, LIVE, GOAL1)["key"] == "at_panel"
+    # お立会の流れの情報が古いなら無いものとして扱う
+    st["witness"] = {"phase": "MEASURE"}
+    assert decide(st, dict(LIVE, witness=False), GOAL1)["key"] == "at_panel"
+
+
+def test_human_camera_at_panel():
+    st = {"robot": {"mode": "AT_PANEL", "state": "NONE"}, "camera_pose": {"operator": "human"}}
+    assert decide(st, LIVE, GOAL1)["key"] == "camera_view"
+    st["robot"]["mode"] = "PANEL_NAV"   # 走っている間は走行の場面
+    assert decide(st, LIVE, GOAL1)["key"] == "panel_nav"
+
+
+def test_th_pause_and_estop_keep_mode():
+    st = {"robot": {"mode": "PANEL_NAV", "state": "PAUSE", "pause_reason": "jog"}}
+    assert decide(st, LIVE, GOAL1)["key"] == "paused"
+    st["robot"]["pause_reason"] = "fault"
+    assert decide(st, LIVE, GOAL1)["key"] == "halted"
+    assert decide({"robot": {"mode": "ESTOP", "prev_mode": "PANEL_NAV", "estop": True}}, LIVE, GOAL1)["key"] == "estop"

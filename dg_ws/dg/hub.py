@@ -81,14 +81,13 @@ class Hub:
     def _build(self, now: float) -> tuple:
         sources = self.freshness(now)
         fresh = {s: v["ok"] for s, v in sources.items()}
-        scene = decide(self.state, fresh)
-
         def live(sec):  # 古い区分は無いものとして判定する（spec DG-P3）
             return self.state.get(sec) if fresh.get(SECTION_SOURCE[sec], False) else None
 
         goal = resolve_goal(live("robot"), live("measure"), live("pins"), live("effect_goal"),
                             live("summon_goal"), live("route"), live("pose"), self.goal_match_m,
                             live("panel_goal"))
+        scene = decide(self.state, fresh, goal)
         face, basis = self._face.step(now, decide_face(now, live("screens"), live("lift"), live("camera_pose"),
                                                        live("measure"), self.screen_active_window_s))
         snap = {

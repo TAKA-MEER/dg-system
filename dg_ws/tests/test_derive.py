@@ -53,7 +53,7 @@ def test_auto_measure_falls_back_to_plan_end_when_effect_missed():
 
 def test_panel_nav_guesses_pin_from_plan_end():
     g = resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, ROUTE_A, POSE0)
-    assert g["name"] == "盤 A" and g["basis"] == "plan_pin"
+    assert g["name"] == "盤 1" and g["basis"] == "plan_pin" and g["panel_id"] == "a"
 
 
 def test_panel_nav_without_matching_pin_gives_nothing():
@@ -127,9 +127,9 @@ def test_settle_holds_until_stable():
 def test_panel_nav_uses_th_panel_goal_first():
     pg = {"panel_id": "b", "x": 4.0, "y": 3.0, "yaw": 0.0}
     g = resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, ROUTE_A, POSE0, panel_goal=pg)
-    assert g["name"] == "盤 B" and g["basis"] == "th" and g["remaining_basis"] == "line"
+    assert g["name"] == "盤 2" and g["basis"] == "th" and g["remaining_basis"] == "line"
     g = resolve_goal({"mode": "PANEL_NAV"}, None, [], None, None, None, POSE0, panel_goal=pg)
-    assert g["name"] == "b"   # ピンの一覧が無ければ ID のまま
+    assert g["name"] is None and g["panel_id"] == "b"   # ピンの一覧が無ければ番号は分からない
     # th が「行き先なし」（None）なら推し量りに戻る
     assert resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, ROUTE_A, POSE0)["basis"] == "plan_pin"
 
@@ -137,4 +137,4 @@ def test_panel_nav_uses_th_panel_goal_first():
 def test_at_panel_keeps_th_panel_goal():
     pg = {"panel_id": "a", "x": 4.0, "y": 0.0, "yaw": 0.0}
     g = resolve_goal({"mode": "AT_PANEL"}, None, PINS, None, None, None, {"x": 4.0, "y": 0.0, "yaw": 0}, panel_goal=pg)
-    assert g["name"] == "盤 A" and g["basis"] == "th" and g["remaining_m"] == 0.0
+    assert g["name"] == "盤 1" and g["basis"] == "th" and g["remaining_m"] == 0.0

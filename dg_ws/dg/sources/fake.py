@@ -191,3 +191,130 @@ class FakeSource:
             for k, v in sections.items():
                 self.hub.update(k, v)
             await asyncio.sleep(wait)
+
+
+# --- お立会試験を模した実演（DG-D16）の筋書き ---
+# th の試験の流れ（盤へ・盤の前・待機場所へ）と、fk のお立会の流れ（fk witness.py の段）・hve の昇降とカメラ。
+# 値の形は実機の情報源（ros.py・hve_lift.py・hve_cam.py・fk_witness.py）と同じにする。
+
+WIT_PINS = [
+    {"id": "home", "name": "待機場所", "kind": "HOME", "x": 0.0, "y": 0.0, "yaw": 0.0},
+    {"id": "pin-a", "name": "A", "kind": "PANEL", "x": 3.5, "y": 1.2, "yaw": math.pi / 2},
+    {"id": "pin-b", "name": "B", "kind": "PANEL", "x": 5.5, "y": 1.2, "yaw": math.pi / 2},
+    {"id": "pin-c", "name": "C", "kind": "PANEL", "x": 9.0, "y": -1.4, "yaw": -math.pi / 2},
+]
+
+
+@dataclass
+class WStep:
+    dur: float
+    mode: str
+    state: str = "NONE"
+    witness: str = "IDLE"
+    move: Optional[Tuple[Tuple[float, float, float], Tuple[float, float, float]]] = None
+    turn: Optional[Tuple[float, float]] = None     # 向き（始め・終わり）
+    lift: Tuple[float, float] = (0.0, 0.0)
+    arm_out: bool = False
+    camera_human: bool = False
+    screen: str = "th"                             # 前に出ている操作画面（th／fk。hve は持ち主で決まる）
+
+
+def witness_scenario() -> List[WStep]:
+    home = (0.0, 0.0, 0.0)
+    pb = next(p for p in WIT_PINS if p["id"] == "pin-b")
+    at_b = (pb["x"], pb["y"], pb["yaw"])
+    mid = (3.0, -0.4, 0.3)
+    y0 = pb["yaw"]
+    out = y0 + math.pi / 2
+    return [
+        WStep(4, "IDLE"),
+        WStep(5, "PANEL_NAV", "NAV", move=(home, mid)),
+        WStep(5, "PANEL_NAV", "NAV", move=(mid, at_b)),
+        WStep(3, "AT_PANEL"),
+        WStep(1, "AT_PANEL", "WORKING", "CLEAR_SIDE", screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "TURN_OUT", turn=(y0, out), screen="fk"),
+        WStep(4, "AT_PANEL", "WORKING", "LIFT_UP", lift=(0, 900), screen="fk"),
+        WStep(1, "AT_PANEL", "WORKING", "CHECK_DEPLOY", lift=(900, 900), screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "DEPLOY", lift=(900, 900), arm_out=True, screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "TURN_FRONT", turn=(out, y0), lift=(900, 900), arm_out=True, screen="fk"),
+        WStep(5, "AT_PANEL", "WORKING", "MEASURE", lift=(900, 900), arm_out=True, screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "TURN_BACK", turn=(y0, out), lift=(900, 900), arm_out=True, screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "STOW", lift=(900, 900), screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "TURN_HOME", turn=(out, y0), lift=(900, 900), screen="fk"),
+        WStep(4, "AT_PANEL", "WORKING", "LIFT_HOME", lift=(900, 0), screen="fk"),
+        WStep(2, "AT_PANEL", "WORKING", "DONE", screen="fk"),
+        WStep(6, "AT_PANEL", camera_human=True),
+        WStep(3, "AT_PANEL"),
+        WStep(8, "HOME_NAV", "NAV", move=(at_b, home)),
+        WStep(4, "IDLE"),
+    ]
+
+
+class FakeWitnessSource(FakeSource):
+    """お立会試験を模した実演の筋書きを繰り返し流す（`fake_scenario: "witness"`）。"""
+
+    def frames(self):
+        pose = {"x": 0.0, "y": 0.0, "yaw": 0.0}
+        dt = 1.0 / self.rate_hz
+        pb = next(p for p in WIT_PINS if p["id"] == "pin-b")
+        route_v = 0
+        route = None
+        t = 0.0
+        for st in witness_scenario():
+            n = max(1, int(round(st.dur * self.rate_hz)))
+            if st.mode in ("PANEL_NAV", "HOME_NAV") and st.move and st.move[0][:2] in ((0.0, 0.0), (pb["x"], pb["y"])):
+                end = (pb["x"], pb["y"]) if st.mode == "PANEL_NAV" else (0.0, 0.0)
+                start = st.move[0]
+                mid = (3.0, -0.4)
+                route_v += 1
+                pts = [start[:2], mid, end] if st.mode == "PANEL_NAV" else [start[:2], end]
+                route = {"version": route_v, "points": [[round(x, 3), round(y, 3)] for x, y in pts]}
+            for i in range(n):
+                f = (i + 1) / n
+                t += dt
+                if st.move:
+                    pose = _lerp_pose(st.move[0], st.move[1], f)
+                if st.turn:
+                    pose = dict(pose, yaw=_lerp(st.turn[0], st.turn[1], f))
+                height = _lerp(st.lift[0], st.lift[1], f)
+                going = st.lift[1] - st.lift[0]
+                moving = abs(going) > 1 and f < 1.0
+                now = self.hub.clock()
+                panel_goal = ({"panel_id": "pin-b", "x": pb["x"], "y": pb["y"], "yaw": pb["yaw"]}
+                              if st.mode in ("PANEL_NAV", "AT_PANEL") else None)
+                screens = {}
+                if st.mode != "IDLE":
+                    cid = "fk-fake" if st.screen == "fk" else "th-fake"
+                    sid = "S-21"
+                    screens[cid] = {"screen_id": sid, "interacting": True, "last_input": now, "recv": now}
+                yaw_cam = round(25.0 * math.sin(t * 0.8), 1) if st.camera_human else 0.0
+                yield dt / self.speed, {
+                    "robot": {"mode": st.mode, "state": st.state, "prev_mode": "", "pause_reason": "",
+                              "working": st.witness not in ("IDLE",), "estop": False, "faults": []},
+                    "pose": dict(pose),
+                    "pins": [dict(p) for p in WIT_PINS],
+                    "panel_goal": panel_goal,
+                    "route": route if st.mode in ("PANEL_NAV", "HOME_NAV", "AT_PANEL") else None,
+                    "effect_goal": None,
+                    "screens": screens,
+                    "measure": {"phase": "IDLE", "panel_id": "", "queue": [], "side": "", "halt_reason": "", "goal": None},
+                    "layout": None,
+                    "results": [],
+                    "vision": {"phase": "IDLE", "step": None},
+                    "witness": {"phase": st.witness, "halt_reason": "", "gate_reason": "", "message": "",
+                                "result": "done" if st.witness in ("TURN_BACK", "STOW", "TURN_HOME", "LIFT_HOME", "DONE") else None,
+                                "th_mode": st.mode, "th_state": st.state, "lift_height_mm": round(height),
+                                "arm_state": "deployed" if st.arm_out else "stowed", "arm_stowed": not st.arm_out,
+                                "arm_deployed": st.arm_out, "meas_ready": True, "skip_measure": False,
+                                "lift_home_failed": False, "side": "left", "meas_touched": st.witness == "MEASURE" and f > 0.5},
+                    "lift": {"height_mm": round(height), "dir": ("up" if going > 0 else "down") if moving else None,
+                             "bottom": height < 1, "owner": "module" if moving else None,
+                             "owner_name": "fk" if moving else None, "operator": "auto" if moving else None,
+                             "busy_label": "測定操作中" if moving else None, "goto": None, "arm_out": st.arm_out,
+                             "modules": ["hve-cam", "fk"]},
+                    "camera_pose": {"yaw_deg": yaw_cam, "pitch_deg": -30.0 if st.camera_human else 0.0, "known": True,
+                                    "yaw_home": "DONE", "boot_id": "fake",
+                                    "owner": "ui" if st.camera_human else None,
+                                    "owner_name": None, "operator": "human" if st.camera_human else None,
+                                    "power": "ACTIVE"},
+                }

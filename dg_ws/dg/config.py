@@ -24,6 +24,7 @@ DEFAULTS: Dict[str, Any] = {
     "screen_settle_s": 2.0,
     "goal_match_m": 0.5,
     "fake_speed": 1.0,
+    "fake_scenario": "auto",   # 偽の情報源の筋書き: auto（自律測定）／witness（お立会試験を模した実演。DG-D16）
 }
 KNOWN_SOURCES = {"ros", "hve_lift", "fake"}
 
