@@ -8,7 +8,7 @@ services:
     container_name: dg_robot
     network_mode: host
     environment:
-      # 実機は 10（th と同じ）。試験は -e ROS_DOMAIN_ID=79 で分ける（th の試験 77・fk の試験 78）
+      # 実機は 10（th と同じ）。試験は -e ROS_DOMAIN_ID=80 で分ける（2026-12-09 th のユーザー決定。th のエージェント 77・fk の sim 78・th の実装管理担当の検証 79）
       - ROS_DOMAIN_ID=10
       # th_robot と /dev/shm を共有できないので UDP だけにする（fk-system CLAUDE.md の記録。th の fastdds_udp.xml）
       - FASTRTPS_DEFAULT_PROFILES_FILE=/root/th_msgs_ref/fastdds_udp.xml

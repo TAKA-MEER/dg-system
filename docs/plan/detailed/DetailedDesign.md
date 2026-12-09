@@ -107,6 +107,18 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 - 軽い異常（`RECOVERABLE`）は場面を変えない（表示側で小さな印だけ）。異常の種類は出さない（spec `DG-O6` の暫定）。
 - 文言の正は [デザイン仕様書](../spec/Spec-design.md) §2.1（`DG-O3` が決まるまでの暫定）。**文言は `scene.py` の表 1 か所にだけ置く**（表示側に持たない）。
 
+**お立会試験を模した実演の場面（2026-12-09 `DG-D16`。文言はデザイン §2.1 の後半の表〔案〕）。**上の表の 15 と 16 の間に、次の順で入る。th の `PAUSE` は 4（`pause_reason` が `fault` なら 3）、fk のお立会の流れの `HALT` は 3 に入る。ESTOP・CARRY の間は前のモード（`prev_mode`）で見る。
+
+| # | 条件 | `key` | 題 |
+| --- | --- | --- | --- |
+| 15a | fk のお立会の流れ（`witness.phase`）が `IDLE`・`DONE` 以外 | `measure` | {盤} を測定しています |
+| 15b | th のモードが `PANEL_NAV`／`HOME_NAV`（`PREP` の `RETURN` も）／`SUMMON`／`MANUAL`・`TEACH_MANUAL`／`FOLLOW`・`TEACH_FOLLOW`／`REPLAY` | `panel_nav`／`home`／`summon`／`manual`／`follow`／`replay` | {盤} へ向かっています ほか |
+| 15c | カメラモジュールの持ち主が人（`operator == human`） | `camera_view` | カメラで盤の上を見ています |
+| 16 | 昇降機が動いている | `lift` | （上の表のまま） |
+| 16a | th のモードが `AT_PANEL` | `at_panel` | {盤} の前に着きました |
+
+- **th の試験の流れの {盤}** は、行き先（[-real](DetailedDesign-real.md) §3）のピンを、th の盤のピンの並び（`/onsite/pins` の順。th の画面で決めた順番）で数えて「盤 N」とする（デザイン §2.1「盤は数字で呼ぶ」）。分からなければ「盤へ向かっています」（数字を出さない）。
+
 ## 5. 字幕（`narrator.py`）
 
 | 出来事 | 文 | `kind` |
@@ -138,7 +150,7 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 | コンテナ | `dg_robot` | th `th_robot`・fk `fk_robot` に揃えた（案） |
 | 表示のポート `web_port` | **8092** | th 5173・9090、fk 8091・9091 と重ならない（案） |
 | 昇降部の名乗り | `{"t":"hello","name":"dg","role":"observe","operator":"auto","ceiling_sensor":false}` | hve `-protocol-modules.md` §1.1。**名前 `dg` は hve との取り決めが要る**（spec `DG-O10`） |
-| `ROS_DOMAIN_ID` | 実機 10（th と同じ）／試験 79 | th の試験 77・fk の試験 78 と分ける（案） |
+| `ROS_DOMAIN_ID` | 実機 10（th と同じ）／試験・sim **80** | 2026-12-09 th のユーザーが決めた（th bf47c716。th の CLAUDE.md に記録）。th のエージェント 77・fk の sim 78・th の実装管理担当の検証 79 |
 | 設定ファイル | `dg_ws/config/dg.json`（実機）・`dg_ws/config/fake.json`（偽の情報源） | — |
 
 ## 8. 設定（`dg.json`）

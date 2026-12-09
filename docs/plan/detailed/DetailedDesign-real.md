@@ -45,7 +45,7 @@ th_robot（th-system）           fk_robot（fk-system）       ss のコンテ�
 | 項目 | 値 | 理由・出どころ |
 | --- | --- | --- |
 | コンテナ | `dg_robot`・`network_mode: host` | th・fk と同じ（th `th_robot`・fk `fk_robot`） |
-| `ROS_DOMAIN_ID` | 実機 10／fk の sim に繋ぐときは sim に合わせる（fk の試験 78）／dg 単独の試験 79 | th `CLAUDE.md` 2026-09-23（混線） |
+| `ROS_DOMAIN_ID` | 実機 10／fk の sim に繋ぐときは sim に合わせる（fk の試験 78）／dg 単独の試験・sim は 80（2026-12-09 th のユーザー決定。79 は th の実装管理担当の検証） | th `CLAUDE.md` 2026-09-23（混線） |
 | FastDDS | UDP だけのプロファイル（th `th_ws/scripts/vibe_measure/fastdds_udp.xml`） | 同じ PC の別コンテナは `/dev/shm` を共有しない（fk-system の記録） |
 | 昇降部の場所 | `hve_lift_url`。**既定は空（繋がない）**。現地で `ws://<IP>/ws/module` を与える | コンテナの Python から `.local` が引けないことがある（hve `-hardware.md` §2・fk `lift_host` の記録） |
 | カメラモジュールの場所 | **昇降部の `state.modules` で `name` が `hve-cam` の `ip` から作る**。`camera_host` を設定で与えたらそちらを使う | hve `-protocol-ss.md` §1.2（居場所をコードに直書きしない） |
@@ -187,7 +187,7 @@ th のモードごとに、行き先の出どころを決める。**どれも取
 
 | 段 | 相手 | `ROS_DOMAIN_ID` | 確かめること | 必要なもの |
 | --- | --- | --- | --- | --- |
-| R0 | なし（偽の情報源） | 79 | §6 の試験。直した変換（§2）の試験 | — |
+| R0 | なし（偽の情報源） | 80 | §6 の試験。直した変換（§2）の試験 | — |
 | R1 | **fk の sim**（th の本物の Gazebo＋Nav2・hve の偽の昇降部・本物の ss・fk） | sim に合わせる | 自律測定 1 回分で、場面・行き先・盤の結果・`/ui/active_screen`（fk の画面）・`vision` が表示に出る。sim は腕なしなので腕・お立会は確かめられない | **起こし方と落とし穴は写さない。**fk の [fk_ws/sim/README.md](../../../../fk-system/fk_ws/sim/README.md) と fk [CLAUDE.md](../../../../fk-system/CLAUDE.md)「環境の癖・注意点」を読む（fk の頼み 2026-12-09。写しは fk が直ったときに古くなる）。**起こす前に fk のユーザーに声をかける**（PC を共有する） |
 | R2 | **th の実機（止めたまま）** | 10 | `ros2 node info /dg_collector` が読むだけ（§6）。地図・位置・ピン・画面の前後が出る。**th の周期が落ちない**（§8） | ユーザーが th を起こしているとき。`th_robot` には触らない |
 | R3 | th の実機（走らせる） | 10 | 手動走行・試験（盤へ・待機場所へ）で、行き先・残りの距離・面の切り替えが合う。地図作りの間の負荷 | 同上。ユーザーが操作する |
