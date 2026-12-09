@@ -194,3 +194,44 @@ class Settle:
         if now - self._since >= self.settle_s:
             self.value, self._since = value, None
         return self.value
+
+
+# --- 実演発表ビュー第 2 案の区切り（デザイン §3.8。DG-D17） ---
+
+# §3.8「区切りの決め方」: 場面 → 区切り
+SECTION_BY_SCENE = {
+    "offline": "drive", "idle": "drive", "at_panel": "drive",
+    "goal": "drive", "finish": "drive", "panel_nav": "drive", "home": "drive", "summon": "drive",
+    "manual": "drive", "follow": "drive", "replay": "drive", "remap": "drive",
+    "recheck": "camera", "raise": "camera", "scan": "camera", "estimate": "camera", "lower": "camera",
+    "camera_view": "camera", "lift": "camera",
+    "measure": "measure", "arm_manual": "measure",
+    "witness_prep": "measure", "witness_deploy": "measure", "witness_measure": "measure", "witness_stow": "measure",
+}
+# 止まっている間（非常停止・安全のための停止・一時停止）と、表に無い場面は区切りを替えない
+KEEP_SCENES = ("estop", "halted", "paused")
+FACE_SECTION = {"th": "drive", "hve": "camera", "fk": "measure"}
+MANUAL_MODES = ("MANUAL", "TEACH_MANUAL")
+LIFT_FOCUS = ("raise", "lower", "lift")
+
+
+def stage_view(scene_key: str, face: str, robot: Optional[Dict[str, Any]],
+               lift: Optional[Dict[str, Any]], camera: Optional[Dict[str, Any]],
+               prev: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """区切り（drive／camera／measure）・3D の寄り先（cart／head／lift／arm）・手動か。
+
+    止まっている場面は前の区切りと寄り先のまま（赤い枠は表示側が場面で出す）。表に無い場面は前の区切り、
+    前も無ければ操作者が開いている画面で決める。
+    """
+    mode = (robot or {}).get("mode") or ""
+    manual = mode in MANUAL_MODES or _is_human(lift) or _is_human(camera) or scene_key == "arm_manual"
+    if scene_key in KEEP_SCENES and prev:
+        return {"section": prev["section"], "focus": prev["focus"], "manual": manual}
+    section = SECTION_BY_SCENE.get(scene_key) or (prev or {}).get("section") or FACE_SECTION.get(face, "drive")
+    if section == "camera":
+        focus = "lift" if scene_key in LIFT_FOCUS else "head"
+    elif section == "measure":
+        focus = "arm"
+    else:
+        focus = "cart"
+    return {"section": section, "focus": focus, "manual": manual}

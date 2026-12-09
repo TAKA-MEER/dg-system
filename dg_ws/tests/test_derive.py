@@ -138,3 +138,31 @@ def test_at_panel_keeps_th_panel_goal():
     pg = {"panel_id": "a", "x": 4.0, "y": 0.0, "yaw": 0.0}
     g = resolve_goal({"mode": "AT_PANEL"}, None, PINS, None, None, None, {"x": 4.0, "y": 0.0, "yaw": 0}, panel_goal=pg)
     assert g["name"] == "盤 1" and g["basis"] == "th" and g["remaining_m"] == 0.0
+
+
+def test_stage_view_sections():
+    from dg.derive import stage_view
+    assert stage_view("panel_nav", "th", {"mode": "PANEL_NAV"}, None, None) == \
+        {"section": "drive", "focus": "cart", "manual": False}
+    assert stage_view("lift", "hve", {"mode": "AT_PANEL"}, {"operator": "human"}, None) == \
+        {"section": "camera", "focus": "lift", "manual": True}
+    assert stage_view("camera_view", "hve", None, None, {"operator": "human"})["focus"] == "head"
+    assert stage_view("measure", "fk", None, None, None) == {"section": "measure", "focus": "arm", "manual": False}
+    # 盤の前・待機中は走行（§3.8 区切りの決め方）
+    assert stage_view("at_panel", "fk", None, None, None)["section"] == "drive"
+    assert stage_view("idle", "th", {"mode": "MANUAL"}, None, None) == {"section": "drive", "focus": "cart", "manual": True}
+    assert stage_view("remap", "th", {"mode": "PREP"}, None, None)["section"] == "drive"
+    for key in ("witness_prep", "witness_deploy", "witness_measure", "witness_stow"):
+        assert stage_view(key, "th", None, None, None)["section"] == "measure"
+    assert stage_view("arm_manual", "hve", None, None, None) == {"section": "measure", "focus": "arm", "manual": True}
+
+
+def test_stage_view_keeps_section_while_stopped():
+    from dg.derive import stage_view
+    prev = stage_view("lift", "hve", None, {"operator": "human"}, None)
+    assert stage_view("estop", "th", {"mode": "ESTOP"}, None, None, prev) == \
+        {"section": "camera", "focus": "lift", "manual": False}
+    assert stage_view("halted", "fk", None, None, None, {"section": "measure", "focus": "arm"})["section"] == "measure"
+    # 表に無い場面（自律測定の周りを調べる・選ぶ）は前の区切りのまま
+    assert stage_view("survey", "fk", None, None, None, prev)["section"] == "camera"
+    assert stage_view("estop", "th", None, None, None, None)["section"] == "drive"

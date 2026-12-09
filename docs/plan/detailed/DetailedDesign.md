@@ -111,12 +111,15 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 
 | # | 条件 | `key` | 題 |
 | --- | --- | --- | --- |
-| 15a | fk のお立会の流れ（`witness.phase`）が `IDLE`・`DONE` 以外 | `measure` | {盤} を測定しています |
+| 15a | fk のお立会の流れ（`witness.phase`）が `IDLE`・`DONE` 以外。段を 4 つに言い分ける: `CLEAR_SIDE` → `witness_prep`／`TURN_OUT`・`LIFT_UP`・`CHECK_DEPLOY`・`DEPLOY` → `witness_deploy`／`TURN_FRONT`・`MEASURE` → `witness_measure`／`TURN_BACK`・`CHECK_STOW`・`STOW`・`STOW_CONFIRM`・`TURN_HOME`・`LIFT_HOME` → `witness_stow`。知らない段は `witness_measure` | `witness_*` | {盤} を測る準備をしています／測定の腕を起こしています／{盤} を測定しています／測定の腕をしまっています |
+| 15a2 | th のモードが `PREP`（`RETURN` 以外。実演では試験準備のやり直しのときだけ。spec §1.1） | `remap` | 会場の地図を作り直しています |
 | 15b | th のモードが `PANEL_NAV`／`HOME_NAV`（`PREP` の `RETURN` も）／`SUMMON`／`MANUAL`・`TEACH_MANUAL`／`FOLLOW`・`TEACH_FOLLOW`／`REPLAY` | `panel_nav`／`home`／`summon`／`manual`／`follow`／`replay` | {盤} へ向かっています ほか |
+| 15b2 | お立会の流れの外で、昇降部が腕が出ている（`lift.arm_out`）と言っている（人が画面で腕を動かした。fk の腕の操作の持ち主は読めないので、腕の出入りで見る） | `arm_manual` | 人が操作して測定しています |
 | 15c | カメラモジュールの持ち主が人（`operator == human`） | `camera_view` | カメラで盤の上を見ています |
 | 16 | 昇降機が動いている | `lift` | （上の表のまま） |
 | 16a | th のモードが `AT_PANEL` | `at_panel` | {盤} の前に着きました |
 
+- **区切り（`stage.section`。デザイン §3.8「区切りの決め方」）**は `derive.stage_view` で場面から決める: 走行 = `offline`・`idle`・`at_panel`・`goal`・`finish`・`panel_nav`・`home`・`summon`・`manual`・`follow`・`replay`・`remap`／カメラ = `recheck`・`raise`・`scan`・`estimate`・`lower`・`camera_view`・`lift`／測定 = `measure`・`arm_manual`・`witness_*`。`estop`・`halted`・`paused` は**前の区切りと寄り先のまま**（赤い枠は表示側が場面で出す）。表に無い場面（`reentry`・`survey`・`select`）も前の区切りのまま、前が無ければ開いている画面（th → 走行・hve → カメラ・fk → 測定）。
 - **th の試験の流れの {盤}** は、行き先（[-real](DetailedDesign-real.md) §3）のピンを、th の盤のピンの並び（`/onsite/pins` の順。th の画面で決めた順番）で数えて「盤 N」とする（デザイン §2.1「盤は数字で呼ぶ」）。分からなければ「盤へ向かっています」（数字を出さない）。
 
 ## 5. 字幕（`narrator.py`）

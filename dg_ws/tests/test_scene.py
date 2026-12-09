@@ -111,7 +111,15 @@ def test_unknown_panel_name_has_no_gap():
 def test_witness_flow_is_measure_and_halt_is_halted():
     st = {"robot": {"mode": "AT_PANEL", "state": "WORKING"}, "witness": {"phase": "LIFT_UP"}}
     sc = decide(st, LIVE, GOAL1)
-    assert sc["key"] == "measure" and sc["title"] == "盤 1 を測定しています"
+    assert sc["key"] == "witness_deploy" and sc["title"] == "測定の腕を起こしています" and sc["panel"] is None
+    for ph, key, title in (("CLEAR_SIDE", "witness_prep", "盤 1 を測る準備をしています"),
+                           ("MEASURE", "witness_measure", "盤 1 を測定しています"),
+                           ("STOW_CONFIRM", "witness_stow", "測定の腕をしまっています"),
+                           ("SOMETHING_NEW", "witness_measure", "盤 1 を測定しています")):
+        st["witness"] = {"phase": ph}
+        sc = decide(st, LIVE, GOAL1)
+        assert (sc["key"], sc["title"]) == (key, title)
+    assert "近づけます" in sc["detail"] and "押し当て" not in sc["detail"]
     st["witness"] = {"phase": "HALT"}
     assert decide(st, LIVE, GOAL1)["key"] == "halted"
     st["witness"] = {"phase": "DONE"}
@@ -134,3 +142,15 @@ def test_th_pause_and_estop_keep_mode():
     st["robot"]["pause_reason"] = "fault"
     assert decide(st, LIVE, GOAL1)["key"] == "halted"
     assert decide({"robot": {"mode": "ESTOP", "prev_mode": "PANEL_NAV", "estop": True}}, LIVE, GOAL1)["key"] == "estop"
+
+
+def test_arm_out_outside_witness_is_human_measuring():
+    st = {"robot": {"mode": "AT_PANEL", "state": "NONE"}, "lift": {"arm_out": True, "operator": "human"}}
+    assert decide(st, LIVE, GOAL1)["title"] == "人が操作して測定しています"
+    st["witness"] = {"phase": "DEPLOY"}   # 測定機能が動かしているならそちら
+    assert decide(st, LIVE, GOAL1)["key"] == "witness_deploy"
+
+
+def test_prep_is_remap_except_return():
+    assert decide({"robot": {"mode": "PREP", "state": "MAPPING"}}, LIVE)["title"] == "会場の地図を作り直しています"
+    assert decide({"robot": {"mode": "PREP", "state": "RETURN"}}, LIVE)["key"] == "home"

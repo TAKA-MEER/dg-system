@@ -35,6 +35,13 @@ SCENES: Dict[str, tuple] = {
     "home": ("待機場所へ戻っています", "決めておいた待機場所まで、自分で走ります。"),
     "summon": ("呼ばれた場所へ向かっています", "指定された場所まで、自分で走ります。"),
     "camera_view": ("カメラで盤の上を見ています", "人が画面でカメラを動かし、盤の上を確かめています。"),
+    "arm_manual": ("人が操作して測定しています", "人が画面で、昇降機と測定の腕を動かしています。"),
+    "remap": ("会場の地図を作り直しています", "地図が使えなくなったので、その場で会場の地図と盤の位置を覚え直します。"),
+    # お立会の測定の流れ（fk の測定機能が腕を動かす）を 4 つに言い分ける（デザイン §2.1。案 DG-O25）
+    "witness_prep": ("{panel} を測る準備をしています", "腕を起こしても周りに当たらないか確かめます。"),
+    "witness_deploy": ("測定の腕を起こしています", "盤に当たらないよう横を向いて昇降機を上げ、腕を起こします。"),
+    "witness_measure": ("{panel} を測定しています", "盤の方へ向き直り、距離を測りながら測定器を天面に近づけます。"),
+    "witness_stow": ("測定の腕をしまっています", "横を向いて腕をたたみ、昇降機を下げます。"),
 }
 
 # th のモード → 場面（デザイン §2.1 の後半）。ESTOP・CARRY は前のモードで見る
@@ -45,8 +52,19 @@ TH_MODE_SCENES = {
     "PANEL_NAV": "panel_nav", "AT_PANEL": "at_panel",
     "HOME_NAV": "home", "SUMMON": "summon",
 }
-# fk のお立会の流れ（fk witness.py）。この間は「測定する」（デザイン §2.1: お立会の測定は「測定する」を使う）
+# fk のお立会の流れ（fk witness.py）の段 → 場面（デザイン §2.1 の 4 つの言い分け）
 WITNESS_IDLE = ("", "IDLE", "DONE")
+WITNESS_SCENES = {
+    "CLEAR_SIDE": "witness_prep",
+    "TURN_OUT": "witness_deploy", "LIFT_UP": "witness_deploy", "CHECK_DEPLOY": "witness_deploy",
+    "DEPLOY": "witness_deploy",
+    "TURN_FRONT": "witness_measure", "MEASURE": "witness_measure",
+    "TURN_BACK": "witness_stow", "CHECK_STOW": "witness_stow", "STOW": "witness_stow",
+    "STOW_CONFIRM": "witness_stow", "TURN_HOME": "witness_stow", "LIFT_HOME": "witness_stow",
+}
+# 知らない段（fk が段を足した）は、題を盤の名前だけにした「準備」に寄せず、測定の流れとして出す
+WITNESS_UNKNOWN = "witness_measure"
+PANEL_SCENES = ("goal", "recheck", "measure", "panel_nav", "at_panel", "witness_prep", "witness_measure")
 
 VISION_STEPS = {"RAISING": "raise", "SCANNING": "scan", "ESTIMATING": "estimate"}
 PHASE_SCENES = {
@@ -138,7 +156,7 @@ def decide(state: Dict[str, Any], fresh: Dict[str, bool], goal: Optional[Dict[st
         "key": key,
         "title": title,
         "detail": detail_t.format(**fmt),
-        "panel": panel if key in ("goal", "recheck", "measure", "panel_nav", "at_panel") else None,
+        "panel": panel if key in PANEL_SCENES else None,
     }
 
 
@@ -180,11 +198,17 @@ def _decide_key(robot, phase: str, vision: Dict[str, Any], lift: Dict[str, Any],
 
     # お立会の測定（fk のお立会の流れが動いている間。盤の前で天面の中央 1 点を測る）
     if wphase not in WITNESS_IDLE:
-        return "measure"
+        return WITNESS_SCENES.get(wphase, WITNESS_UNKNOWN)
     mode = _th_mode(robot)
+    state = (robot.get("state") or "").upper()
+    if mode == "PREP" and state != "RETURN":
+        return "remap"  # 実演では試験準備はやり直しのときだけ（spec §1.1。DG-O26）
     if mode in ("PANEL_NAV", "HOME_NAV", "SUMMON", "MANUAL", "TEACH_MANUAL", "FOLLOW", "TEACH_FOLLOW", "REPLAY") \
-            or (mode == "PREP" and (robot.get("state") or "").upper() == "RETURN"):
+            or (mode == "PREP" and state == "RETURN"):
         return TH_MODE_SCENES.get(mode, "home")
+    # 測定機能の流れの外で腕が出ている＝人が画面で腕を動かした（hve の昇降部が知る腕の出入りだけで見る）
+    if lift.get("arm_out"):
+        return "arm_manual"
     # 盤の前・待機中に、人が画面でカメラを動かしている
     if camera.get("operator") == "human":
         return "camera_view"

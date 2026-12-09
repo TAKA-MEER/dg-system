@@ -216,6 +216,7 @@ class WStep:
     lift: Tuple[float, float] = (0.0, 0.0)
     arm_out: bool = False
     camera_human: bool = False
+    lift_human: bool = False                       # 人が hve の画面で昇降機を動かしている
     screen: str = "th"                             # 前に出ている操作画面（th／fk。hve は持ち主で決まる）
 
 
@@ -226,24 +227,29 @@ def witness_scenario() -> List[WStep]:
     mid = (3.0, -0.4, 0.3)
     y0 = pb["yaw"]
     out = y0 + math.pi / 2
+    # 実演の流れ（spec Spec.md §1.1。2026-12-09 ユーザー）。測定器の先端の上下は未実装なので、
+    # MEASURE は距離計で近づけるところまで（そのあと片付ける）
     return [
         WStep(4, "IDLE"),
         WStep(5, "PANEL_NAV", "NAV", move=(home, mid)),
         WStep(5, "PANEL_NAV", "NAV", move=(mid, at_b)),
         WStep(3, "AT_PANEL"),
+        WStep(4, "AT_PANEL", lift=(0, 900), lift_human=True),
+        WStep(6, "AT_PANEL", lift=(900, 900), camera_human=True),
+        WStep(4, "AT_PANEL", lift=(900, 0), lift_human=True),
+        WStep(5, "AT_PANEL"),                       # 人が th の画面へ戻り、測定機能を開くまで
         WStep(1, "AT_PANEL", "WORKING", "CLEAR_SIDE", screen="fk"),
         WStep(3, "AT_PANEL", "WORKING", "TURN_OUT", turn=(y0, out), screen="fk"),
         WStep(4, "AT_PANEL", "WORKING", "LIFT_UP", lift=(0, 900), screen="fk"),
         WStep(1, "AT_PANEL", "WORKING", "CHECK_DEPLOY", lift=(900, 900), screen="fk"),
         WStep(3, "AT_PANEL", "WORKING", "DEPLOY", lift=(900, 900), arm_out=True, screen="fk"),
         WStep(3, "AT_PANEL", "WORKING", "TURN_FRONT", turn=(out, y0), lift=(900, 900), arm_out=True, screen="fk"),
-        WStep(5, "AT_PANEL", "WORKING", "MEASURE", lift=(900, 900), arm_out=True, screen="fk"),
-        WStep(3, "AT_PANEL", "WORKING", "TURN_BACK", turn=(y0, out), lift=(900, 900), arm_out=True, screen="fk"),
-        WStep(3, "AT_PANEL", "WORKING", "STOW", lift=(900, 900), screen="fk"),
-        WStep(3, "AT_PANEL", "WORKING", "TURN_HOME", turn=(out, y0), lift=(900, 900), screen="fk"),
-        WStep(4, "AT_PANEL", "WORKING", "LIFT_HOME", lift=(900, 0), screen="fk"),
+        WStep(5, "AT_PANEL", "WORKING", "MEASURE", lift=(900, 700), arm_out=True, screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "TURN_BACK", turn=(y0, out), lift=(700, 700), arm_out=True, screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "STOW", lift=(700, 700), screen="fk"),
+        WStep(3, "AT_PANEL", "WORKING", "TURN_HOME", turn=(out, y0), lift=(700, 700), screen="fk"),
+        WStep(4, "AT_PANEL", "WORKING", "LIFT_HOME", lift=(700, 0), screen="fk"),
         WStep(2, "AT_PANEL", "WORKING", "DONE", screen="fk"),
-        WStep(6, "AT_PANEL", camera_human=True),
         WStep(3, "AT_PANEL"),
         WStep(8, "HOME_NAV", "NAV", move=(at_b, home)),
         WStep(4, "IDLE"),
@@ -308,9 +314,12 @@ class FakeWitnessSource(FakeSource):
                                 "arm_deployed": st.arm_out, "meas_ready": True, "skip_measure": False,
                                 "lift_home_failed": False, "side": "left", "meas_touched": st.witness == "MEASURE" and f > 0.5},
                     "lift": {"height_mm": round(height), "dir": ("up" if going > 0 else "down") if moving else None,
-                             "bottom": height < 1, "owner": "module" if moving else None,
-                             "owner_name": "fk" if moving else None, "operator": "auto" if moving else None,
-                             "busy_label": "測定操作中" if moving else None, "goto": None, "arm_out": st.arm_out,
+                             "bottom": height < 1,
+                             "owner": ("ui" if st.lift_human else "module") if moving else None,
+                             "owner_name": (None if st.lift_human else "fk") if moving else None,
+                             "operator": ("human" if st.lift_human else "auto") if moving else None,
+                             "busy_label": (None if st.lift_human else "測定操作中") if moving else None,
+                             "goto": None, "arm_out": st.arm_out,
                              "modules": ["hve-cam", "fk"]},
                     "camera_pose": {"yaw_deg": yaw_cam, "pitch_deg": -30.0 if st.camera_human else 0.0, "known": True,
                                     "yaw_home": "DONE", "boot_id": "fake",

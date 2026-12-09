@@ -53,7 +53,7 @@ th-system [ImplementationPlan.md](../../../th-system/docs/plan/ImplementationPla
 | `WP-REAL-05` | hve: 昇降部の `state.modules`・`arm` の読み取り、カメラモジュールの状態（`hve_cam.py`。向き・持ち主・省電力）、カメラの IP を `modules` から引く（[-real](detailed/DetailedDesign-real.md) §2.4） | 読み取りは**自動試験あり**。接続は**未検証**（hve 了承済み `DG-D14`） |
 | `WP-REAL-06` | fk のお立会の流れ（`fk_witness.py`。GET だけ） | 読み取りは**自動試験あり**。接続は**未検証**（fk 了承済み。設定 `witness_url` で入れる） |
 | `WP-REAL-07` | 偽の情報源を §2 の新しい区分に合わせる（表示が実機と同じ形を受けるように） | **自動試験あり**（偽の情報源が `effect_goal`・`route`・`screens`・`camera_pose` を出す） |
-| `WP-WIT-01` | お立会の流れの場面（th の試験のモード・fk のお立会の流れ・人がカメラで見る）を場面の決め方に足す。文言はデザイン仕様書 §2.1 の後半の表（案） | **自動試験あり**（2026-12-09。`tests/test_scene.py`・`test_hub_fake.py`）。偽の情報源に実演の筋書き（`--scenario witness`。盤へ → 盤の前 → fk のお立会の流れ → 人がカメラで見る → 待機場所へ）を足した。盤は th の盤の並びで「盤 N」と呼ぶ。お立会の流れの細かい段の言い方はデザイン待ち（`DG-O25`） |
+| `WP-WIT-01` | お立会の流れの場面（th の試験のモード・fk のお立会の流れ・人がカメラで見る）を場面の決め方に足す。文言はデザイン仕様書 §2.1 の後半の表（案） | **自動試験あり**（2026-12-09。`tests/test_scene.py`・`test_hub_fake.py`）。偽の情報源に実演の筋書き（`--scenario witness`。盤へ → 盤の前 → fk のお立会の流れ → 人がカメラで見る → 待機場所へ）を足した。盤は th の盤の並びで「盤 N」と呼ぶ。2026-12-09 デザイン 6269f58 に合わせ、お立会の流れを 4 つに言い分け・試験準備のやり直し・人が腕を動かす・区切り（`stage`）を足した。筋書きは spec §1.1 の実演の流れの順 |
 | `WP-WIT-02` | th の実機の PC で繋ぐ（R2。機体は無い。th_robot の ROS 2 を読むだけ）・負荷を測る | **待ち**: th_robot は起きているが中は bash だけで、domain 10 に th のノードは無い（2026-12-09。機体が無い）。th の sim では盤へ・盤の前・待機場所へが流せないので、**th が sim を直している**（pin_registrar・会場データを実機と分ける・WebUI なしの代役 `onsite_sim_flow.py`）。マージの知らせまで th の sim は起こさない。dg の sim は domain 80 |
 | `WP-REAL-08` | 繋ぐ順番 R1〜R5 と負荷の測定（[-real](detailed/DetailedDesign-real.md) §7・§8） | **R1 は途中まで**（2026-12-09。5 つの相手から届く・場面と面・読むだけを sim で確認。sim の ss が配置図を作れず GOAL 以降は未確認。[-real](detailed/DetailedDesign-real.md) §12） |
 

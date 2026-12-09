@@ -10,7 +10,7 @@ import time
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Set
 
-from .derive import Settle, decide_face, resolve_goal
+from .derive import Settle, decide_face, resolve_goal, stage_view
 from .narrator import Narrator
 from .scene import decide, panel_label, skip_reason_text
 
@@ -24,6 +24,10 @@ SECTION_SOURCE = {
 SOURCES = ("th", "fk", "ss", "lift", "cam_state", "camera", "witness")
 # 行き先・面を決める材料。表示へはそのまま出さない（決めた結果の `goal`・`screen` を出す）
 INTERNAL = ("screens", "effect_goal", "summon_goal", "panel_goal")
+# 人の操作の場面から「止まって待っている」場面へは、quiet_settle_s 続いてから移す
+# （人の操作の合間〔昇降機を止めてカメラを動かすまで〕に題がちらつかないように）。ほかへはすぐ移す
+QUIET_SCENES = ("at_panel", "idle")
+HELD_SCENES = ("lift", "camera_view")  # 人が hve で昇降機・カメラを動かしている場面だけ
 # 地図は滅多に変わらないので鮮度の判定に使わない
 NO_FRESHNESS = {"map"}
 
@@ -32,11 +36,15 @@ class Hub:
     def __init__(self, stale_s: float = 3.0, scene_settle_s: float = 1.0,
                  repeat_guard_s: float = 10.0, history_size: int = 50,
                  clock: Callable[[], float] = time.time, screen_active_window_s: float = 10.0,
-                 screen_settle_s: float = 2.0, goal_match_m: float = 0.5):
+                 screen_settle_s: float = 2.0, goal_match_m: float = 0.5, quiet_settle_s: float = 3.0):
         self.stale_s = stale_s
         self.screen_active_window_s = screen_active_window_s
         self.goal_match_m = goal_match_m
         self._face = Settle(screen_settle_s, ("th", "default"))
+        self.quiet_settle_s = quiet_settle_s
+        self._shown_scene: Optional[Dict[str, Any]] = None
+        self._quiet_since: Optional[float] = None
+        self._stage: Optional[Dict[str, Any]] = None
         self.clock = clock
         self.state: Dict[str, Any] = {k: None for k in SECTION_SOURCE}
         self.last_seen: Dict[str, Optional[float]] = {s: None for s in SOURCES}
@@ -87,20 +95,34 @@ class Hub:
         goal = resolve_goal(live("robot"), live("measure"), live("pins"), live("effect_goal"),
                             live("summon_goal"), live("route"), live("pose"), self.goal_match_m,
                             live("panel_goal"))
-        scene = decide(self.state, fresh, goal)
+        scene = self._hold_quiet(now, decide(self.state, fresh, goal))
         face, basis = self._face.step(now, decide_face(now, live("screens"), live("lift"), live("camera_pose"),
                                                        live("measure"), self.screen_active_window_s))
+        stage = self._stage = stage_view(scene["key"], face, live("robot"), live("lift"), live("camera_pose"),
+                                         self._stage)
         snap = {
             "scene": scene,
             "sources": sources,
             **{k: v for k, v in self.state.items() if k not in ("layout", "results") + INTERNAL},
             "screen": {"face": face, "basis": basis},
+            "stage": stage,
             "goal": goal,
             "layout": _label_layout(self.state.get("layout")),
             "results": _label_results(self.state.get("results")),
             "camera": {"configured": self.camera_configured},
         }
         return snap, fresh
+
+    def _hold_quiet(self, now: float, scene: Dict[str, Any]) -> Dict[str, Any]:
+        shown = self._shown_scene
+        if scene["key"] in QUIET_SCENES and shown is not None and shown["key"] in HELD_SCENES:
+            if self._quiet_since is None:
+                self._quiet_since = now
+            if now - self._quiet_since < self.quiet_settle_s:
+                return shown
+        self._quiet_since = None
+        self._shown_scene = scene
+        return scene
 
     def tick(self) -> tuple:
         """(snapshot, 新しい字幕の一覧) を返す。字幕の判定を 1 歩進める。"""

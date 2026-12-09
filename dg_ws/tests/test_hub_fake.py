@@ -124,7 +124,7 @@ def test_fake_witness_scenario():
     clock = Clock()
     hub = Hub(stale_s=3.0, history_size=500, clock=clock, screen_settle_s=2.0)
     fake = FakeWitnessSource(hub, speed=1.0, rate_hz=10.0)
-    scenes, titles, faces = [], set(), []
+    scenes, titles, faces, cuts = [], set(), [], []
     for wait, sections in fake.frames():
         for k, v in sections.items():
             hub.update(k, v)
@@ -134,7 +134,41 @@ def test_fake_witness_scenario():
         titles.add(snap["scene"]["title"])
         if not faces or faces[-1] != snap["screen"]["face"]:
             faces.append(snap["screen"]["face"])
+        if not cuts or cuts[-1] != snap["stage"]["section"]:
+            cuts.append(snap["stage"]["section"])
         clock.t += wait
-    assert scenes == ["idle", "panel_nav", "at_panel", "measure", "at_panel", "camera_view", "at_panel", "home", "idle"]
-    assert "盤 2 へ向かっています" in titles and "盤 2 を測定しています" in titles
-    assert faces == ["th", "fk", "hve", "th"]   # 測定の直後に人がカメラを動かすので、th を挟まない（落ち着くまで移さない）
+    # 実演の流れ（spec §1.1）: 盤へ → 盤の前 → 人が hve で昇降機・カメラ・昇降機 → th → 測定 → th → 待機場所へ
+    assert scenes == ["idle", "panel_nav", "at_panel", "lift", "camera_view", "lift", "at_panel",
+                      "witness_prep", "witness_deploy", "witness_measure", "witness_stow",
+                      "at_panel", "home", "idle"]
+    assert {"盤 2 へ向かっています", "盤 2 を測る準備をしています", "測定の腕を起こしています", "盤 2 を測定しています",
+            "測定の腕をしまっています", "昇降機を上げています"} <= titles
+    assert faces == ["th", "hve", "th", "fk", "th"]
+    # 区切り（デザイン §3.8）: 走行 → カメラ（人が昇降機・カメラ）→ 走行（盤の前）→ 測定 → 走行
+    assert cuts == ["drive", "camera", "drive", "measure", "drive"]
+
+
+def test_quiet_scene_waits_after_human_operation_but_not_estop():
+    clock = Clock()
+    hub = Hub(stale_s=3.0, clock=clock, quiet_settle_s=3.0)
+    hub.update("robot", {"mode": "AT_PANEL", "state": "NONE"})
+    hub.update("lift", {"dir": "up", "operator": "human"})
+    assert hub.tick()[0]["scene"]["key"] == "lift"
+    hub.update("lift", {"dir": None})
+    clock.t += 1.0
+    assert hub.tick()[0]["scene"]["key"] == "lift"        # 合間はまだ前の題
+    hub.update("camera_pose", {"operator": "human"})
+    clock.t += 1.0
+    assert hub.tick()[0]["scene"]["key"] == "camera_view"
+    hub.update("camera_pose", {"operator": None})
+    clock.t += 1.0
+    assert hub.tick()[0]["scene"]["key"] == "camera_view"  # 合間（静かになってから 0 s）
+    clock.t += 3.0
+    hub.update("robot", {"mode": "AT_PANEL", "state": "NONE"})
+    hub.update("lift", {"dir": None})
+    hub.update("camera_pose", {"operator": None})
+    assert hub.tick()[0]["scene"]["key"] == "at_panel"     # 3 s 続いたので移る
+    hub.update("lift", {"dir": "down", "operator": "human"})
+    hub.tick()
+    hub.update("robot", {"mode": "ESTOP", "prev_mode": "AT_PANEL", "estop": True})
+    assert hub.tick()[0]["scene"]["key"] == "estop"        # 非常停止はすぐ
