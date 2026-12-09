@@ -1,0 +1,179 @@
+"""行き先・残りの距離・いま開いている操作画面を決める（詳細設計 -real §3・§4）。純関数。
+
+推し量った値には `basis` を付けて渡す。**どれも取れなければ None**（確かでない行き先を作らない。spec `DG-P3`）。
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from .scene import panel_label
+
+# ESTOP・CARRY の間は、その前のモードの行き先を引き継ぐ（th venue_navigator と同じ）
+PASS_THROUGH_MODES = ("ESTOP", "CARRY")
+HOME_NAME = "待機場所"
+SUMMON_NAME = "呼んだ人のところ"
+
+Point = Sequence[float]
+
+
+# --- 経路 ---
+
+def thin_path(points: Sequence[Point], step_m: float = 0.1, max_n: int = 300) -> List[List[float]]:
+    """step_m おきに間引く（始点と終点は残す）。それでも多ければ一様に max_n 点まで減らす。"""
+    pts = [[float(p[0]), float(p[1])] for p in points]
+    if len(pts) <= 2:
+        return [[round(x, 3), round(y, 3)] for x, y in pts]
+    out = [pts[0]]
+    for p in pts[1:-1]:
+        if math.dist(p, out[-1]) >= step_m:
+            out.append(p)
+    out.append(pts[-1])
+    if len(out) > max_n:
+        idx = [round(i * (len(out) - 1) / (max_n - 1)) for i in range(max_n)]
+        out = [out[i] for i in idx]
+    return [[round(x, 3), round(y, 3)] for x, y in out]
+
+
+def remaining_along(points: Sequence[Point], x: float, y: float) -> float:
+    """機体にいちばん近い点から終点までの道のりの長さ。"""
+    if not points:
+        return 0.0
+    near = min(range(len(points)), key=lambda i: math.dist(points[i], (x, y)))
+    length = math.dist((x, y), points[near])
+    for a, b in zip(points[near:], points[near + 1:]):
+        length += math.dist(a, b)
+    return length
+
+
+# --- 行き先（§3） ---
+
+def _effective_mode(robot: Dict[str, Any]) -> str:
+    mode = robot.get("mode") or ""
+    if mode in PASS_THROUGH_MODES:
+        return robot.get("prev_mode") or ""
+    return mode
+
+
+def _nearest_pin(pins: Sequence[Dict[str, Any]], kind: str, x: float, y: float, within: float):
+    best, best_d = None, within
+    for p in pins:
+        if p.get("kind") != kind:
+            continue
+        d = math.dist((p["x"], p["y"]), (x, y))
+        if d <= best_d:
+            best, best_d = p, d
+    return best
+
+
+def _first_pin(pins: Sequence[Dict[str, Any]], kind: str):
+    return next((p for p in pins if p.get("kind") == kind), None)
+
+
+def _goal(name, x, y, yaw, kind, basis) -> Dict[str, Any]:
+    return {"name": name, "x": float(x), "y": float(y), "yaw": None if yaw is None else float(yaw),
+            "kind": kind, "basis": basis}
+
+
+def resolve_goal(robot: Optional[Dict[str, Any]], measure: Optional[Dict[str, Any]],
+                 pins: Optional[Sequence[Dict[str, Any]]], effect_goal: Optional[Dict[str, Any]],
+                 summon_goal: Optional[Dict[str, Any]], route: Optional[Dict[str, Any]],
+                 pose: Optional[Dict[str, Any]], match_m: float = 0.5) -> Optional[Dict[str, Any]]:
+    """th のモードごとに行き先を決め、残りの距離を足して返す。決められなければ None。
+
+    古い区分は呼ぶ側で None にして渡す。
+    """
+    if not robot:
+        return None
+    mode = _effective_mode(robot)
+    pins = pins or []
+    measure = measure or {}
+    route_pts = (route or {}).get("points") or []
+    route_end = route_pts[-1] if route_pts else None
+    goal = None
+
+    if mode == "AUTO_MEASURE":
+        name = panel_label(measure.get("panel_id")) if measure.get("panel_id") else None
+        g = measure.get("goal")  # fk が AutoState.goal_* を足したらこちらが先（fk names §4.1 の案）
+        if g:
+            goal = _goal(name, g["x"], g["y"], g.get("yaw"), "panel", "fk")
+        elif effect_goal:
+            goal = _goal(name, effect_goal["x"], effect_goal["y"], effect_goal.get("yaw"), "panel", "effect")
+        elif route_end is not None:
+            goal = _goal(name, route_end[0], route_end[1], None, "panel", "plan")
+    elif mode in ("PANEL_NAV", "AT_PANEL"):
+        # 選んだピンは th の外に出ていない（申し送り中）。経路の終点に近いピンから推し量る
+        if route_end is not None:
+            pin = _nearest_pin(pins, "PANEL", route_end[0], route_end[1], match_m)
+            if pin is not None:
+                goal = _goal(pin.get("name") or None, pin["x"], pin["y"], pin.get("yaw"), "panel", "plan_pin")
+    elif mode == "HOME_NAV" or (mode == "PREP" and robot.get("state") == "RETURN"):
+        pin = _first_pin(pins, "HOME")
+        if pin is not None:
+            goal = _goal(HOME_NAME, pin["x"], pin["y"], pin.get("yaw"), "home", "pin")
+    elif mode == "SUMMON":
+        if summon_goal:
+            goal = _goal(SUMMON_NAME, summon_goal["x"], summon_goal["y"], summon_goal.get("yaw"), "summon", "summon")
+
+    if goal is None:
+        return None
+    goal["remaining_m"], goal["remaining_basis"] = _remaining(goal, route_pts, pose, match_m)
+    return goal
+
+
+def _remaining(goal, route_pts, pose, match_m) -> Tuple[Optional[float], Optional[str]]:
+    if not pose:
+        return None, None
+    if route_pts and math.dist(route_pts[-1], (goal["x"], goal["y"])) <= match_m:
+        return round(remaining_along(route_pts, pose["x"], pose["y"]), 2), "path"
+    return round(math.dist((pose["x"], pose["y"]), (goal["x"], goal["y"])), 2), "line"
+
+
+# --- いま開いている操作画面（§4） ---
+
+def _is_human(section: Optional[Dict[str, Any]]) -> bool:
+    return bool(section) and section.get("operator") == "human"
+
+
+def decide_face(now: float, screens: Optional[Dict[str, Dict[str, Any]]],
+                lift: Optional[Dict[str, Any]], camera_pose: Optional[Dict[str, Any]],
+                measure: Optional[Dict[str, Any]], window_s: float = 10.0,
+                screen_stale_s: float = 3.0) -> Tuple[str, str]:
+    """(面, 根拠) を返す。面は th／hve／fk、根拠は owner／active_screen／state／default。"""
+    if _is_human(lift) or _is_human(camera_pose):
+        return "hve", "owner"
+    best = None
+    for cid, s in (screens or {}).items():
+        if now - s.get("recv", -1e9) > screen_stale_s:
+            continue  # 申告が途絶えた端末
+        last = s.get("last_input")
+        if not s.get("interacting") or last is None or now - last > window_s:
+            continue
+        if best is None or last > best[1]:
+            best = (cid, last)
+    if best is not None:
+        return ("fk" if best[0].startswith("fk-") else "th"), "active_screen"
+    phase = ((measure or {}).get("phase") or "").upper()
+    if phase not in ("", "IDLE"):
+        return "fk", "state"
+    return "th", "default"
+
+
+class Settle:
+    """値が settle_s 同じだったら採る（短い間の行き来で揺らさない）。"""
+
+    def __init__(self, settle_s: float, initial: Any = None):
+        self.settle_s = settle_s
+        self.value = initial
+        self._cand = initial
+        self._since = None
+
+    def step(self, now: float, value: Any) -> Any:
+        if value == self.value:
+            self._cand, self._since = value, None
+            return self.value
+        if value != self._cand or self._since is None:
+            self._cand, self._since = value, now
+        if now - self._since >= self.settle_s:
+            self.value, self._since = value, None
+        return self.value

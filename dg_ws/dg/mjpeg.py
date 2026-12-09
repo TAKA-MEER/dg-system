@@ -39,6 +39,9 @@ class MjpegRelay:
         self._viewers: Set[asyncio.Queue] = set()
         self._task: Optional[asyncio.Task] = None
 
+    def set_url(self, url: str) -> None:
+        self.url = url
+
     def add_viewer(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=2)
         self._viewers.add(q)
@@ -54,6 +57,9 @@ class MjpegRelay:
 
         async with aiohttp.ClientSession() as session:
             while self._viewers:
+                if not self.url:  # "auto": カメラモジュールの場所がまだ分からない
+                    await asyncio.sleep(self.retry_s)
+                    continue
                 try:
                     async with session.get(self.url, timeout=aiohttp.ClientTimeout(sock_read=5)) as resp:
                         buf = bytearray()

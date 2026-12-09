@@ -1,14 +1,15 @@
 """hve-system の昇降部を「読むだけ」で読む（詳細設計 §2・§7）。
 
-送るのは繋いだ直後の `hello`（`role: observe`）だけ。`hold`・`goto` は送らない（spec `DG-P1`）。
-**この接続は hve-system との取り決めが済むまで既定で切ってある**（spec `DG-O10`）。
+送るのは繋いだ直後の `hello`（`role: observe`）だけ。昇降を命じるものは送らない（spec `DG-P1`）。
+hve-system が 2026-12-09 に了承した（hve 703479f。spec `DG-O10`）。昇降部の場所は現地で `hve_lift_url` に与える。
+カメラモジュールの IP は、この `state.modules` の `hve-cam` から引く（hve -protocol-ss §1.2）。
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 log = logging.getLogger("dg.hve_lift")
 
@@ -26,20 +27,36 @@ def parse_state(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             busy = m.get("busy_label")
     d = msg.get("dir")
     goto = msg.get("goto") or None
+    arm = msg.get("arm") or None
     return {
         "height_mm": msg.get("height_mm") if msg.get("height_ok", True) else None,
         "dir": d if d in ("up", "down") else None,
         "bottom": bool(msg.get("bottom")),
+        "owner": msg.get("owner"),
         "owner_name": owner_name,
+        "operator": msg.get("owner_operator"),
         "busy_label": busy,
+        # 腕は「出ている／いない」だけ読める（hve -protocol-arm §6）。昇降部が腕を知らなければ None
+        "arm_out": bool(arm.get("out")) if arm and arm.get("link") and arm.get("out") is not None else None,
+        "modules": [m.get("name") for m in msg.get("modules") or [] if m.get("name")],
         "goto": {"target_mm": goto.get("target_mm"), "status": goto.get("status")} if goto else None,
     }
 
 
+def camera_ip(msg: Dict[str, Any], name: str = "hve-cam") -> Optional[str]:
+    """`state.modules` からカメラモジュールの IP を引く。無ければ None。"""
+    for m in msg.get("modules") or []:
+        if m.get("name") == name and m.get("ip"):
+            return str(m["ip"])
+    return None
+
+
 class HveLiftSource:
-    def __init__(self, hub, url: str, stale_s: float = 0.6, retry_s: float = 2.0):
+    def __init__(self, hub, url: str, stale_s: float = 0.6, retry_s: float = 2.0,
+                 on_camera_ip: Optional[Callable[[str], None]] = None):
         self.hub = hub
         self.url = url
+        self.on_camera_ip = on_camera_ip
         self.stale_s = stale_s
         self.retry_s = retry_s
 
@@ -66,8 +83,12 @@ class HveLiftSource:
             if msg.type != aiohttp.WSMsgType.TEXT:
                 return
             try:
-                lift = parse_state(json.loads(msg.data))
-            except ValueError:
+                data = json.loads(msg.data)
+                lift = parse_state(data)
+            except (ValueError, AttributeError):
                 continue
             if lift is not None:
                 self.hub.update("lift", lift)
+                ip = camera_ip(data)
+                if ip and self.on_camera_ip:
+                    self.on_camera_ip(ip)

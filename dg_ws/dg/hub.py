@@ -10,16 +10,20 @@ import time
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Set
 
+from .derive import Settle, decide_face, resolve_goal
 from .narrator import Narrator
 from .scene import decide, panel_label, skip_reason_text
 
 # 区分 → 情報源
 SECTION_SOURCE = {
     "robot": "th", "pose": "th", "map": "th",
+    "screens": "th", "pins": "th", "effect_goal": "th", "summon_goal": "th", "route": "th",
     "measure": "fk", "layout": "fk", "results": "fk",
-    "vision": "ss", "lift": "lift",
+    "vision": "ss", "lift": "lift", "camera_pose": "cam_state", "witness": "witness",
 }
-SOURCES = ("th", "fk", "ss", "lift", "camera")
+SOURCES = ("th", "fk", "ss", "lift", "cam_state", "camera", "witness")
+# 行き先・面を決める材料。表示へはそのまま出さない（決めた結果の `goal`・`screen` を出す）
+INTERNAL = ("screens", "effect_goal", "summon_goal")
 # 地図は滅多に変わらないので鮮度の判定に使わない
 NO_FRESHNESS = {"map"}
 
@@ -27,8 +31,12 @@ NO_FRESHNESS = {"map"}
 class Hub:
     def __init__(self, stale_s: float = 3.0, scene_settle_s: float = 1.0,
                  repeat_guard_s: float = 10.0, history_size: int = 50,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, screen_active_window_s: float = 10.0,
+                 screen_settle_s: float = 2.0, goal_match_m: float = 0.5):
         self.stale_s = stale_s
+        self.screen_active_window_s = screen_active_window_s
+        self.goal_match_m = goal_match_m
+        self._face = Settle(screen_settle_s, ("th", "default"))
         self.clock = clock
         self.state: Dict[str, Any] = {k: None for k in SECTION_SOURCE}
         self.last_seen: Dict[str, Optional[float]] = {s: None for s in SOURCES}
@@ -74,10 +82,20 @@ class Hub:
         sources = self.freshness(now)
         fresh = {s: v["ok"] for s, v in sources.items()}
         scene = decide(self.state, fresh)
+
+        def live(sec):  # 古い区分は無いものとして判定する（spec DG-P3）
+            return self.state.get(sec) if fresh.get(SECTION_SOURCE[sec], False) else None
+
+        goal = resolve_goal(live("robot"), live("measure"), live("pins"), live("effect_goal"),
+                            live("summon_goal"), live("route"), live("pose"), self.goal_match_m)
+        face, basis = self._face.step(now, decide_face(now, live("screens"), live("lift"), live("camera_pose"),
+                                                       live("measure"), self.screen_active_window_s))
         snap = {
             "scene": scene,
             "sources": sources,
-            **{k: v for k, v in self.state.items() if k not in ("layout", "results")},
+            **{k: v for k, v in self.state.items() if k not in ("layout", "results") + INTERNAL},
+            "screen": {"face": face, "basis": basis},
+            "goal": goal,
             "layout": _label_layout(self.state.get("layout")),
             "results": _label_results(self.state.get("results")),
             "camera": {"configured": self.camera_configured},
@@ -147,7 +165,7 @@ class Hub:
 def _label_layout(layout: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if layout is None:
         return None
-    return {"panels": [dict(p, label=panel_label(p.get("id"))) for p in layout.get("panels") or []]}
+    return dict(layout, panels=[dict(p, label=panel_label(p.get("id"))) for p in layout.get("panels") or []])
 
 
 def _label_results(results: Optional[List[Dict[str, Any]]]) -> Optional[List[Dict[str, Any]]]:

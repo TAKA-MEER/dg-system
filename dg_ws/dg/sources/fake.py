@@ -130,6 +130,10 @@ class FakeSource:
         layout = {"panels": []}
         results: List[Dict[str, str]] = []
         dt = 1.0 / self.rate_hz
+        t = 0.0  # カメラのヨーを回す時刻
+        route = None
+        route_v = 0
+        effect_goal = None
         for st in scenario():
             if st.show_layout:
                 layout = {"panels": [dict(p) for p in PANELS]}
@@ -141,22 +145,43 @@ class FakeSource:
                 height = _lerp(st.lift[0], st.lift[1], f)
                 going = st.lift[1] - st.lift[0]
                 moving = abs(going) > 1 and f < 1.0
-                goal = None
+                # 実機と同じく、行き先は th の measure_goal（fk の AutoState に goal は無い）、道は /plan から
                 if st.phase in ("GOAL", "RECHECK", "AT_PANEL", "LOWER") and st.panel:
                     gx, gy, gyaw = stand_point(next(p for p in PANELS if p["id"] == st.panel))
-                    goal = {"x": gx, "y": gy, "yaw": gyaw}
+                    if effect_goal != {"x": gx, "y": gy, "yaw": gyaw}:
+                        effect_goal = {"x": gx, "y": gy, "yaw": gyaw}
+                    if st.move and i == 0:
+                        route_v += 1
+                        route = {"version": route_v, "points": [[round(st.move[0][0], 3), round(st.move[0][1], 3)],
+                                                                [round(gx, 3), round(gy, 3)]]}
+                t += dt
+                yaw_cam = ((t * 12.0) % 360.0) - 180.0 if st.vision[1] == "SCANNING" else 0.0
                 yield dt / self.speed, {
-                    "robot": {"mode": "AUTO_MEASURE" if st.phase != "IDLE" else "IDLE",
-                              "state": "RUNNING", "estop": False, "faults": []},
+                    "robot": {"mode": "AUTO_MEASURE" if st.phase != "IDLE" else "IDLE", "state": "RUNNING",
+                              "prev_mode": "", "pause_reason": "", "working": False, "estop": False, "faults": []},
                     "pose": dict(pose),
                     "measure": {"phase": st.phase, "panel_id": st.panel, "queue": list(st.queue),
-                                "side": "front" if st.panel else "", "halt_reason": "", "goal": goal},
+                                "side": "front" if st.panel else "", "halt_reason": "", "goal": None},
+                    "effect_goal": effect_goal,
+                    "route": route,
+                    "pins": [],
+                    # 自律測定の間は fk の画面（S-60）が前にある
+                    "screens": ({"fk-fake": {"screen_id": "S-60", "interacting": True,
+                                             "last_input": self.hub.clock(), "recv": self.hub.clock()}}
+                                if st.phase != "IDLE" else {}),
+                    "camera_pose": {"yaw_deg": round(yaw_cam, 1), "pitch_deg": -20.0 if st.vision[0] == "RUNNING" else 0.0,
+                                    "known": True, "yaw_home": "DONE", "boot_id": "fake", "owner": "module" if st.vision[0] == "RUNNING" else None,
+                                    "owner_name": "ss" if st.vision[0] == "RUNNING" else None,
+                                    "operator": "auto" if st.vision[0] == "RUNNING" else None, "power": "ACTIVE"},
                     "layout": layout,
                     "results": list(results),
                     "vision": {"phase": st.vision[0], "step": st.vision[1]},
                     "lift": {"height_mm": round(height), "dir": ("up" if going > 0 else "down") if moving else None,
-                             "bottom": height < 1, "owner_name": ("ss" if st.vision[0] != "IDLE" else "fk") if moving else None,
-                             "busy_label": st.busy_label if moving else None},
+                             "bottom": height < 1, "owner": "module" if moving else None,
+                             "owner_name": ("ss" if st.vision[0] != "IDLE" else "fk") if moving else None,
+                             "operator": "auto" if moving else None,
+                             "busy_label": st.busy_label if moving else None, "goto": None, "arm_out": False,
+                             "modules": ["hve-cam", "fk", "ss"]},
                 }
             if st.result:
                 results.append(dict(st.result))

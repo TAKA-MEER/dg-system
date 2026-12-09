@@ -90,3 +90,30 @@ def test_map_version_increments():
     hub.update_map({"width": 1, "height": 1, "resolution": 0.05, "origin_x": 0, "origin_y": 0}, b"png2")
     snap, _ = hub.tick()
     assert snap["map"]["version"] == 2 and hub.map_png == b"png2"
+
+
+def test_snapshot_has_goal_and_screen_but_hides_raw_inputs():
+    hub, _, _ = play()
+    snap, _ = hub.tick()
+    assert "screen" in snap and "goal" in snap
+    for raw in ("screens", "effect_goal", "summon_goal"):
+        assert raw not in snap
+
+
+def test_fake_autonomous_run_shows_fk_face_and_goal():
+    clock = Clock()
+    hub = Hub(stale_s=3.0, history_size=500, clock=clock, screen_settle_s=2.0)
+    fake = FakeSource(hub, speed=1.0, rate_hz=10.0)
+    faces, goals = set(), []
+    for wait, sections in fake.frames():
+        for k, v in sections.items():
+            hub.update(k, v)
+        snap, _ = hub.tick()
+        faces.add(snap["screen"]["face"])
+        if snap["measure"]["phase"] == "GOAL" and snap["goal"]:
+            goals.append(snap["goal"])
+        clock.t += wait
+    assert faces == {"th", "fk"}
+    assert goals and all(g["basis"] == "effect" for g in goals)
+    assert any(g["remaining_basis"] == "path" for g in goals)
+    assert goals[-1]["remaining_m"] < goals[0]["remaining_m"] or len({g["name"] for g in goals}) > 1

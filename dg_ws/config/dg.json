@@ -1,5 +1,6 @@
 {
-  "sources": ["ros"],
+  "sources": ["ros", "hve_lift"],
   "hve_lift_url": "",
-  "camera_url": ""
+  "camera_url": "auto",
+  "witness_url": "http://127.0.0.1:8091/api/witness"
 }

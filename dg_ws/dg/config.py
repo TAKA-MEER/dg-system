@@ -15,7 +15,14 @@ DEFAULTS: Dict[str, Any] = {
     "history_size": 50,
     "map_min_interval_s": 2.0,
     "hve_lift_url": "",
-    "camera_url": "",
+    "camera_url": "",          # "auto" なら昇降部の modules の hve-cam の IP から作る（-real §1.1）
+    "hve_cam_ws": True,        # カメラモジュールの状態を読む（hve 了承 2026-12-09。hve 703479f）
+    "camera_host": "",         # カメラモジュールの IP を直に与える（空なら昇降部の modules から）
+    "witness_url": "",         # fk のお立会の仮の流れ。空なら読まない（-real §2.2）
+    "witness_period_s": 0.5,
+    "screen_active_window_s": 10.0,
+    "screen_settle_s": 2.0,
+    "goal_match_m": 0.5,
     "fake_speed": 1.0,
 }
 KNOWN_SOURCES = {"ros", "hve_lift", "fake"}

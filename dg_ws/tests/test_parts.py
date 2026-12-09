@@ -92,8 +92,9 @@ def test_conv_system_state():
 
 
 def test_conv_tolerates_missing_fields():
-    assert ros.conv_auto_state(NS(phase="GOAL")) == {"phase": "GOAL", "panel_id": "", "queue": [], "side": "",
-                                                     "halt_reason": "", "goal": None}
+    st = ros.conv_auto_state(NS(phase="GOAL"))
+    assert st["phase"] == "GOAL" and st["panel_id"] == "" and st["queue"] == [] and st["goal"] is None
+    assert st["gate_reason"] == "" and st["arm_stowed"] is False
 
 
 def test_conv_measure_status_needs_valid_pose():
@@ -139,3 +140,73 @@ def test_conv_transform_yaw():
     pose = ros.conv_transform(t)
     assert (pose["x"], pose["y"]) == (1.0, 2.0)
     assert abs(pose["yaw"] - 0.5) < 1e-9
+
+
+# --- 実機との接続（詳細設計 -real §2） ---
+
+def _q(yaw):
+    import math
+    return NS(x=0.0, y=0.0, z=math.sin(yaw / 2), w=math.cos(yaw / 2))
+
+
+def test_conv_system_state_keeps_prev_mode():
+    st = ros.conv_system_state(NS(mode="ESTOP", state="NONE", prev_mode="HOME_NAV", estop_ui=True))
+    assert st["prev_mode"] == "HOME_NAV" and st["estop"] is True
+
+
+def test_conv_active_screen():
+    cid, s = ros.conv_active_screen(NS(client_id="fk-ab", screen_id="S-60", interacting=True,
+                                       last_input=NS(sec=100, nanosec=500_000_000)), recv=101.0)
+    assert cid == "fk-ab" and s == {"screen_id": "S-60", "interacting": True, "last_input": 100.5, "recv": 101.0}
+    _, s = ros.conv_active_screen(NS(client_id="x", last_input=NS(sec=0, nanosec=0)), recv=1.0)
+    assert s["last_input"] is None
+
+
+def test_conv_pins():
+    pin = NS(id="p1", name="盤 A", kind="PANEL", pose=NS(position=NS(x=1.0, y=2.0, z=0.0), orientation=_q(0.5)))
+    out = ros.conv_pins(NS(pins=[pin]))
+    assert out[0]["id"] == "p1" and out[0]["kind"] == "PANEL" and abs(out[0]["yaw"] - 0.5) < 1e-9
+
+
+def test_conv_measure_goal_effect():
+    assert ros.conv_measure_goal_effect(NS(name="measure_goal", args_json='{"x":1,"y":2,"yaw":3}')) == \
+        {"x": 1.0, "y": 2.0, "yaw": 3.0}
+    assert ros.conv_measure_goal_effect(NS(name="replan", args_json="{}")) is None
+    assert ros.conv_measure_goal_effect(NS(name="measure_goal", args_json="{bad")) is None
+
+
+def test_conv_path_thins():
+    poses = [NS(pose=NS(position=NS(x=i * 0.01, y=0.0))) for i in range(201)]
+    pts = ros.conv_path(NS(poses=poses))
+    assert pts[0] == [0.0, 0.0] and pts[-1] == [2.0, 0.0] and len(pts) < 30
+
+
+def test_parse_lift_state_owner_arm_modules():
+    from dg.sources.hve_lift import camera_ip
+    msg = {"t": "state", "dir": "stop", "height_mm": 0, "owner": "ui", "owner_operator": "human",
+           "arm": {"link": True, "out": True},
+           "modules": [{"name": "hve-cam", "ip": "192.168.5.129"}, {"name": "dg"}]}
+    lift = parse_state(msg)
+    assert lift["operator"] == "human" and lift["arm_out"] is True and lift["modules"] == ["hve-cam", "dg"]
+    assert camera_ip(msg) == "192.168.5.129"
+    assert parse_state({"t": "state", "arm": {"link": False, "out": True}})["arm_out"] is None
+    assert camera_ip({"modules": [{"name": "ss", "ip": "1.2.3.4"}]}) is None
+
+
+def test_parse_cam_state():
+    from dg.sources.hve_cam import parse_cam_state
+    base = {"t": "state", "boot_id": "b1", "pitch_deg": -20.0, "yaw_deg": 88.5, "yaw_zeroed": True, "io": "ok",
+            "owner": "module", "owner_name": "ss", "owner_operator": "auto", "power": "ACTIVE"}
+    p = parse_cam_state(base, "b1")
+    assert p["known"] and p["yaw_deg"] == 88.5 and p["pitch_deg"] == -20.0 and p["operator"] == "auto"
+    assert parse_cam_state(dict(base, yaw_zeroed=False), "b1")["yaw_deg"] is None
+    assert parse_cam_state(dict(base, yaw_deg=None), "b1")["known"] is False
+    assert parse_cam_state(dict(base, boot_id="b2"), "b1")["known"] is False   # 再起動した
+    assert parse_cam_state({"t": "hello"}) is None
+
+
+def test_parse_witness():
+    from dg.sources.fk_witness import parse_witness
+    w = parse_witness({"view": {"phase": "MEASURE", "arm_deployed": True, "extra": 1}, "defaults": {}})
+    assert w["phase"] == "MEASURE" and w["arm_deployed"] is True and "extra" not in w and w["result"] is None
+    assert parse_witness({"nope": 1}) is None and parse_witness([1]) is None

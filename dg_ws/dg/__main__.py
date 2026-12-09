@@ -16,17 +16,40 @@ from .server import make_app
 async def main_async(cfg) -> None:
     loop = asyncio.get_running_loop()
     hub = Hub(stale_s=cfg["stale_s"], scene_settle_s=cfg["scene_settle_s"],
-              repeat_guard_s=cfg["repeat_guard_s"], history_size=cfg["history_size"])
-    relay = MjpegRelay(hub, cfg["camera_url"]) if cfg["camera_url"] else None
+              repeat_guard_s=cfg["repeat_guard_s"], history_size=cfg["history_size"],
+              screen_active_window_s=cfg["screen_active_window_s"], screen_settle_s=cfg["screen_settle_s"],
+              goal_match_m=cfg["goal_match_m"])
+    auto_camera = cfg["camera_url"] == "auto"
+    relay = None
+    if cfg["camera_url"]:
+        relay = MjpegRelay(hub, camera_stream_url(cfg["camera_host"]) if auto_camera else cfg["camera_url"])
     hub.camera_configured = relay is not None
     tasks = [asyncio.ensure_future(hub.run(cfg["broadcast_hz"], cfg["keepalive_s"]))]
+
+    cam = None
+    lifting = "hve_lift" in cfg["sources"] and cfg["hve_lift_url"]
+    if lifting and cfg["hve_cam_ws"] or cfg["camera_host"] and cfg["hve_cam_ws"]:
+        from .sources.hve_cam import HveCamSource
+        cam = HveCamSource(hub, cfg["camera_host"])
+        tasks.append(asyncio.ensure_future(cam.run()))
+
+    def on_camera_ip(ip: str) -> None:
+        if cfg["camera_host"]:
+            return  # 設定で与えた場所を優先する
+        if cam is not None:
+            cam.set_host(ip)
+        if relay is not None and auto_camera:
+            relay.set_url(camera_stream_url(ip))
 
     if "fake" in cfg["sources"]:
         from .sources.fake import FakeSource
         tasks.append(asyncio.ensure_future(FakeSource(hub, cfg["fake_speed"]).run()))
-    if "hve_lift" in cfg["sources"] and cfg["hve_lift_url"]:
+    if lifting:
         from .sources.hve_lift import HveLiftSource
-        tasks.append(asyncio.ensure_future(HveLiftSource(hub, cfg["hve_lift_url"]).run()))
+        tasks.append(asyncio.ensure_future(HveLiftSource(hub, cfg["hve_lift_url"], on_camera_ip=on_camera_ip).run()))
+    if cfg["witness_url"]:
+        from .sources.fk_witness import FkWitnessSource
+        tasks.append(asyncio.ensure_future(FkWitnessSource(hub, cfg["witness_url"], cfg["witness_period_s"]).run()))
     if "ros" in cfg["sources"]:
         from .sources.ros import RosSource
         RosSource(hub, loop, cfg["map_min_interval_s"]).start()
@@ -39,6 +62,11 @@ async def main_async(cfg) -> None:
         await asyncio.gather(*tasks)
     finally:
         await runner.cleanup()
+
+
+def camera_stream_url(host: str) -> str:
+    """カメラモジュールの映像（hve -protocol §1）。場所が分からなければ空。"""
+    return f"http://{host}:8080/stream" if host else ""
 
 
 def main() -> None:

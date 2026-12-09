@@ -1,0 +1,124 @@
+"""行き先・残りの距離・いま開いている操作画面（詳細設計 -real §3・§4）。"""
+import math
+
+from dg.derive import Settle, decide_face, remaining_along, resolve_goal, thin_path
+
+PINS = [
+    {"id": "h", "name": "待機", "kind": "HOME", "x": 0.0, "y": 0.0, "yaw": 0.0},
+    {"id": "a", "name": "盤 A", "kind": "PANEL", "x": 4.0, "y": 0.0, "yaw": 0.0},
+    {"id": "b", "name": "盤 B", "kind": "PANEL", "x": 4.0, "y": 3.0, "yaw": 0.0},
+]
+ROUTE_A = {"version": 1, "points": [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [4.0, 0.1]]}
+POSE0 = {"x": 0.0, "y": 0.0, "yaw": 0.0}
+
+
+# --- 経路 ---
+
+def test_thin_path_keeps_ends_and_spacing():
+    pts = [(i * 0.01, 0.0) for i in range(101)]  # 1 m を 1 cm 刻み
+    out = thin_path(pts, step_m=0.1)
+    assert out[0] == [0.0, 0.0] and out[-1] == [1.0, 0.0]
+    assert 10 <= len(out) <= 12
+
+
+def test_thin_path_caps_count():
+    assert len(thin_path([(i, 0) for i in range(1000)], step_m=0.1, max_n=300)) == 300
+
+
+def test_remaining_along_from_nearest_point():
+    pts = [[0, 0], [2, 0], [2, 2]]
+    assert math.isclose(remaining_along(pts, 2.0, 0.0), 2.0)
+    assert math.isclose(remaining_along(pts, 0.0, 0.0), 4.0)
+
+
+# --- 行き先 ---
+
+def test_auto_measure_uses_effect_goal_and_panel_name():
+    g = resolve_goal({"mode": "AUTO_MEASURE"}, {"panel_id": "P002"}, PINS, {"x": 4.0, "y": 0.1, "yaw": 1.0},
+                     None, ROUTE_A, POSE0)
+    assert g["name"] == "盤 2" and g["basis"] == "effect" and g["kind"] == "panel"
+    assert g["remaining_basis"] == "path" and math.isclose(g["remaining_m"], 2 + 2 + math.hypot(2, 1.9), abs_tol=0.01)
+
+
+def test_fk_goal_wins_when_fk_adds_it():
+    g = resolve_goal({"mode": "AUTO_MEASURE"}, {"panel_id": "P001", "goal": {"x": 1, "y": 1, "yaw": 0}},
+                     PINS, {"x": 4.0, "y": 0.1, "yaw": 1.0}, None, None, POSE0)
+    assert g["basis"] == "fk" and (g["x"], g["y"]) == (1.0, 1.0)
+
+
+def test_auto_measure_falls_back_to_plan_end_when_effect_missed():
+    g = resolve_goal({"mode": "AUTO_MEASURE"}, {"panel_id": "P001"}, PINS, None, None, ROUTE_A, POSE0)
+    assert g["basis"] == "plan" and (g["x"], g["y"]) == (4.0, 0.1)
+
+
+def test_panel_nav_guesses_pin_from_plan_end():
+    g = resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, ROUTE_A, POSE0)
+    assert g["name"] == "盤 A" and g["basis"] == "plan_pin"
+
+
+def test_panel_nav_without_matching_pin_gives_nothing():
+    far = {"version": 1, "points": [[0, 0], [9, 9]]}
+    assert resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, far, POSE0) is None
+    assert resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, None, POSE0) is None
+
+
+def test_home_nav_and_prep_return_use_home_pin():
+    for robot in ({"mode": "HOME_NAV"}, {"mode": "PREP", "state": "RETURN"}):
+        g = resolve_goal(robot, None, PINS, None, None, None, {"x": 3.0, "y": 4.0, "yaw": 0})
+        assert g["kind"] == "home" and g["remaining_basis"] == "line" and g["remaining_m"] == 5.0
+    assert resolve_goal({"mode": "PREP", "state": "MAPPING"}, None, PINS, None, None, None, POSE0) is None
+
+
+def test_summon_uses_summon_goal():
+    g = resolve_goal({"mode": "SUMMON"}, None, PINS, None, {"x": 1.0, "y": 0.0, "yaw": 0.0}, None, POSE0)
+    assert g["kind"] == "summon" and g["remaining_m"] == 1.0
+
+
+def test_estop_keeps_previous_mode_goal():
+    g = resolve_goal({"mode": "ESTOP", "prev_mode": "HOME_NAV"}, None, PINS, None, None, None, POSE0)
+    assert g["kind"] == "home"
+
+
+def test_no_goal_for_manual_or_missing_robot():
+    assert resolve_goal({"mode": "MANUAL"}, None, PINS, None, None, ROUTE_A, POSE0) is None
+    assert resolve_goal(None, None, PINS, None, None, ROUTE_A, POSE0) is None
+
+
+def test_no_pose_means_no_remaining():
+    g = resolve_goal({"mode": "HOME_NAV"}, None, PINS, None, None, None, None)
+    assert g["remaining_m"] is None
+
+
+# --- 面 ---
+
+def _scr(sid, last, recv):
+    return {"screen_id": sid, "interacting": True, "last_input": last, "recv": recv}
+
+
+def test_face_human_on_hve_wins():
+    assert decide_face(100, {"fk-1": _scr("S-60", 99, 99)}, {"operator": "human"}, None, None) == ("hve", "owner")
+    assert decide_face(100, None, None, {"operator": "human"}, None) == ("hve", "owner")
+
+
+def test_face_from_latest_active_screen():
+    screens = {"fk-1": _scr("S-60", 95, 99.5), "th-a": _scr("S-21", 98, 99.5)}
+    assert decide_face(100, screens, None, None, None) == ("th", "active_screen")
+    screens["fk-1"]["last_input"] = 99
+    assert decide_face(100, screens, None, None, None) == ("fk", "active_screen")
+
+
+def test_face_ignores_idle_and_silent_screens():
+    screens = {"fk-1": _scr("S-60", 80, 99.5),                      # 操作が古い
+               "th-a": dict(_scr("S-11", 99, 99.5), interacting=False),
+               "th-b": _scr("S-11", 99, 90)}                         # 申告が途絶えた
+    assert decide_face(100, screens, None, None, {"phase": "GOAL"}) == ("fk", "state")
+    assert decide_face(100, screens, None, None, {"phase": "IDLE"}) == ("th", "default")
+
+
+def test_settle_holds_until_stable():
+    s = Settle(2.0, "th")
+    assert s.step(0, "fk") == "th"
+    assert s.step(1, "th") == "th"   # 戻った
+    assert s.step(1.5, "fk") == "th"
+    assert s.step(3.0, "fk") == "th"
+    assert s.step(3.5, "fk") == "fk"
