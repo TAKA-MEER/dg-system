@@ -114,6 +114,14 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 .tag .meter { height: 10px; border-radius: 5px; background: var(--blue-p); margin-top: 12px; overflow: hidden; }
 .tag .meter i { display: block; height: 100%; width: 0; background: var(--blue); border-radius: 5px; }
 
+/* ── 案内のキャラクター（機体の列の、カード側の足元。似た姿勢の 2 枚を 1 秒に 1 周入れ替えて動いて見せる） ── */
+.chara { pointer-events: none; }
+.chara img { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; transition: transform .6s var(--ease) .5s; }
+.chara.mirror img { transform: scaleX(-1); }
+.chara img { animation: charaFlip 1s steps(1, end) infinite; }
+.chara img.b { animation-delay: -.5s; }   /* 2 枚を半周ずらし、いつもどちらか 1 枚だけを出す */
+@keyframes charaFlip { 0% { visibility: visible; } 50% { visibility: hidden; } }
+
 /* ── 字幕（カードの列の下） ── */
 .caption { height: 45px; display: flex; align-items: center; gap: 22px; font-size: 30px; overflow: hidden; }
 .caption time { font-family: var(--num); font-weight: 500; color: var(--ink-3); font-size: 24px; font-variant-numeric: tabular-nums; }
@@ -193,6 +201,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
     <ol id="steps"></ol>
   </div>
 
+  <div class="mv chara" id="chara" aria-hidden="true"><img src="chara/a.webp" alt=""><img class="b" src="chara/b.webp" alt=""></div>
   <footer class="mv caption" id="cap"><time id="capTime"></time><span class="t" id="capText"></span></footer>
 
   <div class="tag" id="tag"><div class="part" id="tagPart"></div><div class="body" id="tagBody"></div></div>
@@ -384,6 +393,7 @@ function layout(mode, side) {
     head: { x: c.model[0], y: 48, w: 900 },
     clock: { x: outR ? ix1 - 200 : ix0, y: 74, w: 200, align: outR ? "right" : "left" },
     cap: { x: ix0, y: 980, w: iw },
+    chara: { x: side === "L" ? c.model[1] - 205 : c.model[0] + 5, y: 1080 - 433 + 6, w: 200, h: 433 },   // 機体の列の、カード側の足元（絵の下端は舞台の下端で切る）
   };
   const slotA = { x: ix0, y: 136, w: iw, h: 470 }, slotB = { x: ix0, y: 628, w: iw, h: 334 };
   if (mode === "drive") { r.map = slotA; r.proc = slotB; r.feed = { ...slotA, x: off, hidden: true }; }
@@ -391,9 +401,9 @@ function layout(mode, side) {
   if (mode === "measure") { r.proc = { ...slotA, h: 580 }; r.feed = { ...slotB, y: 738, h: 222 }; r.map = { ...slotA, x: off, hidden: true }; }
   return r;
 }
-const EL = { head: $("head"), clock: $("clock"), map: $("mapCard"), feed: $("feedCard"), proc: $("procCard"), cap: $("cap") };
+const EL = { head: $("head"), clock: $("clock"), map: $("mapCard"), feed: $("feedCard"), proc: $("procCard"), cap: $("cap"), chara: $("chara") };
 // 置いていく順（少しずつずらす）。いまの場面 → 時計 → 主のカード → 工程 → 映像 → 字幕
-const ORDER = ["head", "clock", "map", "feed", "proc", "cap"];
+const ORDER = ["head", "clock", "map", "feed", "proc", "cap", "chara"];
 const place = (el, t) => {
   el.style.left = t.x + "px"; el.style.top = t.y + "px"; el.style.width = t.w + "px";
   if (t.h != null) el.style.height = t.h + "px";
@@ -402,6 +412,7 @@ const place = (el, t) => {
 function applyLayout(animate, prevSide = S.side) {
   const r = layout(S.mode, S.side), outR = S.side === "L", prevOff = (w) => prevSide === "L" ? 1990 : -w - 70;
   $("procCard").classList.toggle("big", S.mode === "measure");
+  $("chara").classList.toggle("mirror", S.side === "R");   // 機体の方を向く
   const mainKey = MAIN[S.mode];
   const order = [...ORDER].sort((a, b) => (a === mainKey ? -1 : 0) - (b === mainKey ? -1 : 0) || ORDER.indexOf(a) - ORDER.indexOf(b));
   let i = 0;
@@ -436,9 +447,9 @@ function setMode(mode) {
 }
 
 /* ───────── カメラの寄り先（いま動いている部分へ。機体を映す列の中に） ───────── */
-function shotSx(sideOverride) {
-  const c = COL[sideOverride || S.side].model, mid = (c[0] + c[1]) / 2;
-  return mid + (S.side === "L" ? 90 : -90);   // 札を置く外側を空ける
+function shotSx(k = 90) {
+  const c = COL[S.side].model, mid = (c[0] + c[1]) / 2;
+  return mid + (S.side === "L" ? k : -k);   // 札を置く外側を空ける
 }
 function shot(name, t) {
   const sway = reduce ? 0 : Math.sin(t / 7000);
@@ -448,7 +459,7 @@ function shot(name, t) {
   if (name === "lift") { const top = head.y + .35; return { target: new THREE.Vector3(0, top * .5, 0), az: 62 + sway * 10, el: 6, dist: top * 3.3, fov: 30, sx, sy }; }
   if (name === "camera") return { target: head, az: 28 + sway * 10 + J.yaw * .35, el: 14, dist: 2.4, fov: 30, sx, sy: 500 };
   return { target: new THREE.Vector3(0, head.y - .55, -REACH * .45), az: (S.side === "L" ? 90 : -90) + sway * 6,   // 腕がカードの列の側へ伸びて見えるように
-    el: 12, dist: 6.6, fov: 30, sx, sy: 650 };   // 腕と測定器
+    el: 12, dist: 6.6, fov: 30, sx: shotSx(-120), sy: 650 };   // 腕と測定器。測定器がキャラクターに重ならないよう、機体を外側へ寄せる
 }
 function poseOf(s) {
   const yaw = rad(s.az), el = rad(s.el);
