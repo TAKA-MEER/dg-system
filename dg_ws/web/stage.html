@@ -53,7 +53,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 .lead i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--scene); animation: ring 1.8s ease-out infinite; }
 @keyframes ring { from { transform: scale(1); opacity: .8; } to { transform: scale(2.8); opacity: 0; } }
 .title { font-size: 72px; font-weight: 700; line-height: 1.15; letter-spacing: .02em; margin-top: 8px; min-height: 1.15em; position: relative; transition: color .4s; white-space: nowrap; }   /* 折り返さない。収まらないときは字を小さくする（setScene） */
-.title .ch { display: inline-block; animation: chIn .6s var(--ease) both; }
+.title .ch { display: inline-block; white-space: pre; animation: chIn .6s var(--ease) both; }   /* 空白だけの箱も幅を持つ（「盤 2」が「盤2」に詰まらない） */
 .title .old { position: absolute; left: 0; top: 0; right: 0; }
 .title .old .ch { animation: chOut .35s var(--ease) both; }
 @keyframes chIn { from { transform: translateY(60%); filter: blur(5px); opacity: 0; } }
@@ -206,7 +206,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
     <canvas id="map"></canvas>
     <div class="wait" id="mapWait">地図を待っています</div>
     <div class="name">会場の地図</div>
-    <div class="legend"><span><i id="legMe" style="background:var(--blue)"></i>ロボット</span><span id="legDest"><i class="ring"></i>目的地</span><span><i style="background:var(--blue-p);border:2px solid var(--blue-l)"></i>配電盤</span></div>
+    <div class="legend"><span><i id="legMe" style="background:var(--blue)"></i>ロボット</span><span id="legDest"><i class="ring"></i>目的地</span><span><i style="background:var(--blue-p);border:2px solid var(--blue-l);border-radius:50%"></i>盤の前</span></div>
   </div>
   <div class="mv card feed" id="feedCard">
     <img id="feedImg" alt="" hidden>
@@ -562,9 +562,8 @@ function buildTag(name) {
       <div><div class="k">上下の向き</div><div class="v"><span class="odo" id="tB"></span><small class="deg">°</small></div></div></div><div class="note" id="tNote"></div>`;
     odoA = makeOdo($("tA"), 3, { sign: true }); odoB = makeOdo($("tB"), 2, { sign: true });
   } else {
-    b.innerHTML = `<div class="row"><div><div class="k">腕の角度</div><div class="v"><span class="odo" id="tA"></span><small class="deg">°</small></div></div>
-      <div><div class="k">測定器の押し出し</div><div class="v"><span class="odo" id="tB"></span><small>mm</small></div></div></div>`;
-    odoA = makeOdo($("tA"), 2); odoB = makeOdo($("tB"), 3);
+    b.innerHTML = `<div class="row"><div><div class="k">測定の腕</div><div class="v"><b id="tArm"></b></div></div></div>`;   // 腕は「起きている／たたんである」しか分からない（角度・押し出しは出さない）
+    odoA = null; odoB = null;
   }
 }
 function renderTag(t) {
@@ -599,8 +598,8 @@ function renderTag(t) {
     const n = $("tNote"); if (n) n.textContent = !D.liftOk ? "接続待ち" : D.liftDir === "up" ? "▲ 上昇中" : D.liftDir === "down" ? "▼ 下降中" : "";
   } else if (name === "camera") {
     odoA && odoA(J.yaw); odoB && odoB(J.pitch);
-    const n = $("tNote"); if (n) n.textContent = !D.camOk ? "接続待ち" : S.searching ? "吊り金具を探しています" : "";
-  } else if (name === "arm") { odoA && odoA(J.arm); odoB && odoB(J.tip); }
+    const n = $("tNote"); if (n) n.textContent = !D.camOk ? "接続待ち" : S.searching ? "吊り金具を探しています" : S.calc ? "配置を計算しています" : "";   // 見つけた金具の数は分からないので出さない
+  } else if (name === "arm") { const a = $("tArm"), w = JT.arm > 45 ? "起きている" : "たたんである"; if (a && a.textContent !== w) a.textContent = w; }
 }
 
 /* ───────── 転がる数字（第 1 案と同じ） ───────── */
@@ -726,18 +725,30 @@ function buildMap() {
   for (let y = Math.ceil(VB.y0); y <= VB.y1; y++) { const [, b2] = P(0, y); c.beginPath(); c.moveTo(ax, b2); c.lineTo(bx, b2); c.stroke(); }
   mapBg = off;
 }
+/* LiDAR の走査線と扇（モックアップと同じ描き方）。点群は読んでいないので点は出さない（デザイン §3.8・DG-O7） */
+const LIDAR_RANGE = 9, SWEEP_MS = 2400;
+function drawSweep(c, t, rx, ry, col) {
+  const sweep = (t / SWEEP_MS % 1) * Math.PI * 2, rr = LIDAR_RANGE * mapScale;
+  const [ax, ay] = P(VB.x0, VB.y1), [bx, by] = P(VB.x1, VB.y0);
+  c.save(); c.beginPath(); c.rect(ax, ay, bx - ax, by - ay); c.clip();   // 地図の中だけ
+  const g = c.createConicGradient(-sweep, rx, ry);
+  g.addColorStop(0, rgba(col, .18)); g.addColorStop(.16, rgba(col, 0)); g.addColorStop(1, rgba(col, 0));
+  c.fillStyle = g; c.beginPath(); c.arc(rx, ry, rr, 0, 7); c.fill();
+  c.strokeStyle = rgba(col, .55); c.lineWidth = 2; c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx + Math.cos(sweep) * rr, ry - Math.sin(sweep) * rr); c.stroke();
+  c.restore();
+}
 function drawMap(t) {
   buildMap(); if (!mapBg) return;
   const c = mctx; c.drawImage(mapBg, 0, 0);
   const fs = Math.round(clamp(mapScale * .42, 12, 19)), showName = mapScale > 20;
   c.textAlign = "center";
   const destId = !S.manual && D.goal && D.goal.kind === "panel" ? D.goal.panel_id : null;
-  for (const p of D.panels) {
-    const [px, py] = P(p.x - .35, p.y + .43), done = D.done.has(p.id), isDest = destId === p.id && !done, pw = .7 * mapScale, ph = .86 * mapScale;
-    c.fillStyle = isDest ? rgba(C.orange, .16) : C.blueP; c.fillRect(px, py, pw, ph);
-    c.strokeStyle = isDest ? C.orange : done ? C.blue : C.blueL; c.lineWidth = isDest || done ? 3 : 2; c.strokeRect(px, py, pw, ph);
+  for (const p of D.panels) {   // 盤そのものの位置は分からない。盤の前で止まる位置（th の盤のピン）に、機体の印より大きい輪を描く
+    const [px, py] = P(p.x, p.y), done = D.done.has(p.id), isDest = destId === p.id && !done, r = Math.max(13, .45 * mapScale);
+    c.fillStyle = isDest ? rgba(C.orange, .16) : C.blueP; c.beginPath(); c.arc(px, py, r, 0, 7); c.fill();
+    c.strokeStyle = isDest ? C.orange : done ? C.blue : C.blueL; c.lineWidth = isDest || done ? 3 : 2; c.stroke();
     c.fillStyle = isDest ? C.ink : rgba(C.ink, .55); c.font = `${isDest ? 700 : 400} ${fs}px 'BIZ UDPGothic', sans-serif`;
-    if (showName && p.label) c.fillText(p.label, px + pw / 2, py - 7);
+    if (showName && p.label) c.fillText(p.label, px, py - r - 7);
   }
   if (D.home) { const [hx, hy] = P(D.home.x, D.home.y); c.strokeStyle = rgba(C.ink, .35); c.setLineDash([5, 5]); c.lineWidth = 2;
     c.beginPath(); c.arc(hx, hy, .45 * mapScale, 0, 7); c.stroke(); c.setLineDash([]); }
@@ -761,6 +772,7 @@ function drawMap(t) {
   }
   if (!R.has) return;
   const [rx, ry] = P(R.x, R.y), me = S.manual ? C.orange : C.blue;
+  drawSweep(c, t, rx, ry, me);
   c.save(); c.translate(rx, ry); c.rotate(-R.yaw);
   const fan = c.createRadialGradient(0, 0, 0, 0, 0, 3 * mapScale); fan.addColorStop(0, rgba(me, .2)); fan.addColorStop(1, rgba(me, 0));
   c.fillStyle = fan; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 3 * mapScale, -0.8, 0.8); c.closePath(); c.fill();
@@ -829,7 +841,7 @@ function apply(s) {
 
   S.owner = (cam && cam.operator === "human") || (lift && lift.operator === "human") ? "human"
     : OWNER_SS.includes(key) ? "ss" : key === "measure" || key.startsWith("witness_") ? "fk" : "";
-  S.searching = key === "scan";
+  S.searching = key === "scan"; S.calc = key === "estimate" ? 1 : 0;
 
   // 位置・行き先・経路
   if (s.pose && ok("th")) {
