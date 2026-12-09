@@ -123,6 +123,9 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 .chara img { animation: charaFlip 1s steps(1, end) infinite; }
 .chara img.b { animation-delay: -.5s; }   /* 2 枚を半周ずらし、いつもどちらか 1 枚だけを出す */
 @keyframes charaFlip { 0% { visibility: visible; } 50% { visibility: hidden; } }
+/* 自律で走っている間は手を差し出す 2 枚、人が画面で操作している間はタブレットを抱える 2 枚。替わるときは沈んで入れ替わる */
+.chara .set-auto, .chara .set-hand { opacity: 0; translate: 0 60px; transition: transform .6s var(--ease) .5s, opacity .35s, translate .5s var(--ease); }
+.chara.auto .set-auto, .chara:not(.auto) .set-hand { opacity: 1; translate: 0 0; transition: transform .6s var(--ease) .5s, opacity .35s .3s, translate .5s var(--ease) .3s; }
 
 /* ── 字幕（カードの列の下） ── */
 .caption { height: 45px; display: flex; align-items: center; gap: 22px; font-size: 30px; overflow: hidden; }
@@ -191,7 +194,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
   <div class="mv card map" id="mapCard">
     <canvas id="map"></canvas>
     <div class="name">会場の地図</div>
-    <div class="legend"><span><i style="background:var(--blue)"></i>ロボット</span><span><i class="ring"></i>目的地</span><span><i style="background:var(--blue-p);border:2px solid var(--blue-l)"></i>配電盤</span></div>
+    <div class="legend"><span><i id="legMe" style="background:var(--blue)"></i>ロボット</span><span id="legDest"><i class="ring"></i>目的地</span><span><i style="background:var(--blue-p);border:2px solid var(--blue-l)"></i>配電盤</span></div>
   </div>
   <div class="mv card feed" id="feedCard">
     <canvas id="feed"></canvas>
@@ -204,7 +207,10 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
     <ol id="steps"></ol>
   </div>
 
-  <div class="mv chara" id="chara" aria-hidden="true"><img src="chara/a.webp" alt=""><img class="b" src="chara/b.webp" alt=""></div>
+  <div class="mv chara auto" id="chara" aria-hidden="true">
+    <img class="set-hand" src="chara/a.webp" alt=""><img class="set-hand b" src="chara/b.webp" alt="">
+    <img class="set-auto" src="chara/c.webp" alt=""><img class="set-auto b" src="chara/d.webp" alt="">
+  </div>
   <footer class="mv caption" id="cap"><time id="capTime"></time><span class="t" id="capText"></span></footer>
 
   <div class="tag" id="tag"><div class="part" id="tagPart"></div><div class="body" id="tagBody"></div></div>
@@ -215,6 +221,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 <div class="mock" role="group" aria-label="モックアップの操作">
   <span class="lbl">モックアップ</span>
   <button id="bAuto" aria-pressed="true">自動デモ</button>
+  <button id="bHand" aria-pressed="false">手動操作</button>
   <button id="bStop">非常停止</button>
 </div>
 
@@ -244,7 +251,7 @@ const J = { mid: 0, up: 0, arm: 10.71771, tip: 0, yaw: 0, pitch: 0 };       // �
 const JT = { ...J };
 const RATE = { mid: 150, up: 68, arm: 26, tip: 70, yaw: 40, pitch: 30 };    // 1 秒あたり
 // mode: 区切り（drive 走行／camera 昇降・カメラ／measure 測定）。side: 機体を映す列（L / R）。区切りが替わるたびに入れ替わる
-const S = { estop: false, mode: "drive", side: "L", focus: "drive", owner: "", step: 0, sub: -1, dest: "盤 2", searching: false, calc: 0, done: new Set() };
+const S = { manual: false, estop: false, mode: "drive", side: "L", focus: "drive", owner: "", step: 0, sub: -1, dest: "盤 2", searching: false, calc: 0, done: new Set() };
 const ARM0 = 10.71771;
 const lift = () => J.mid + J.up;
 
@@ -550,7 +557,10 @@ function swapTag() { tag.classList.add("swap"); setTimeout(() => { buildTag(camS
 function buildTag(name) {
   tagBuilt = name; $("tagPart").textContent = PARTS[name];
   const b = $("tagBody");
-  if (name === "drive") {
+  if (name === "drive" && S.manual) {
+    b.innerHTML = `<div class="row"><div><div class="k">走り方</div><div class="v"><b>手動操作</b></div></div></div>`;
+    odoA = null; odoB = null;
+  } else if (name === "drive") {
     b.innerHTML = `<div class="row"><div><div class="k">目的地</div><div class="v"><b id="tDest"></b></div></div>
       <div><div class="k">残り</div><div class="v"><span class="odo" id="tA"></span><small>m</small></div></div></div><div class="meter"><i id="tBar"></i></div>`;
     odoA = makeOdo($("tA"), 4, { dot: 2 }); odoB = null;
@@ -589,7 +599,7 @@ function renderTag(t) {
     const q = ((t / 1600) + off) % 1, c = $(id);
     c.setAttribute("cx", ax); c.setAttribute("cy", ay); c.setAttribute("r", 10 + q * 46); c.setAttribute("stroke-opacity", 1 - q);
   }
-  if (name === "drive") {
+  if (name === "drive" && !S.manual) {
     const d = $("tDest"); if (d && d.textContent !== S.dest) d.textContent = S.dest;
     odoA && odoA(remaining());
     const bar = $("tBar"); if (bar) bar.style.width = R.total ? (100 * (1 - remaining() / R.total)) + "%" : "100%";
@@ -719,7 +729,7 @@ function drawMap(t) {
   const fs = Math.round(clamp(mapScale * .42, 12, 19)), showName = mapScale > 20;
   c.textAlign = "center";
   for (const p of PANELS) {
-    const [px, py] = P(p.x - .35, p.y + .43), isDest = S.dest === p.id && !S.done.has(p.id), done = S.done.has(p.id), pw = .7 * mapScale, ph = .86 * mapScale;
+    const [px, py] = P(p.x - .35, p.y + .43), isDest = !S.manual && S.dest === p.id && !S.done.has(p.id), done = S.done.has(p.id), pw = .7 * mapScale, ph = .86 * mapScale;
     c.fillStyle = isDest ? rgba(C.orange, .16) : C.blueP; c.fillRect(px, py, pw, ph);
     c.strokeStyle = isDest ? C.orange : done ? C.blue : C.blueL; c.lineWidth = isDest || done ? 3 : 2; c.strokeRect(px, py, pw, ph);
     c.fillStyle = isDest ? C.ink : rgba(C.ink, .55); c.font = `${isDest ? 700 : 400} ${fs}px 'BIZ UDPGothic', sans-serif`;
@@ -727,7 +737,7 @@ function drawMap(t) {
   }
   { const [hx, hy] = P(HOME.x, HOME.y); c.strokeStyle = rgba(C.ink, .35); c.setLineDash([5, 5]); c.lineWidth = 2;
     c.beginPath(); c.arc(hx, hy, .45 * mapScale, 0, 7); c.stroke(); c.setLineDash([]); }
-  if (R.route) {
+  if (R.route && !S.manual) {
     c.strokeStyle = C.orange; c.lineWidth = 4; c.setLineDash([10, 10]); c.lineDashOffset = -t / 30;
     c.beginPath(); c.moveTo(...P(R.x, R.y)); for (let i = R.seg + 1; i < R.route.length; i++) c.lineTo(...P(...R.route[i])); c.stroke(); c.setLineDash([]);
     const [gx, gy] = P(...R.route[R.route.length - 1]), q = (t / 1400) % 1;
@@ -739,13 +749,13 @@ function drawMap(t) {
     const a = R.trail[i - 1], b = R.trail[i];
     c.strokeStyle = rgba(C.blue, i / R.trail.length * .5); c.lineWidth = 6; c.beginPath(); c.moveTo(...P(a[0], a[1])); c.lineTo(...P(b[0], b[1])); c.stroke();
   }
-  const [rx, ry] = P(R.x, R.y), q = (t / 1100) % 1;
-  c.strokeStyle = rgba(C.blue, 1 - q); c.lineWidth = 3; c.beginPath(); c.arc(rx, ry, 14 + q * 44, 0, 7); c.stroke();
+  const [rx, ry] = P(R.x, R.y), q = (t / 1100) % 1, me = S.manual ? C.orange : C.blue;
+  c.strokeStyle = rgba(me, 1 - q); c.lineWidth = 3; c.beginPath(); c.arc(rx, ry, 14 + q * 44, 0, 7); c.stroke();
   c.save(); c.translate(rx, ry); c.rotate(-R.yaw);
-  const fan = c.createRadialGradient(0, 0, 0, 0, 0, 3 * mapScale); fan.addColorStop(0, rgba(C.blue, .2)); fan.addColorStop(1, rgba(C.blue, 0));
+  const fan = c.createRadialGradient(0, 0, 0, 0, 0, 3 * mapScale); fan.addColorStop(0, rgba(me, .2)); fan.addColorStop(1, rgba(me, 0));
   c.fillStyle = fan; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 3 * mapScale, -0.8, 0.8); c.closePath(); c.fill();
   const s = Math.max(14, .55 * mapScale);
-  c.fillStyle = C.blue; c.beginPath(); c.roundRect(-s / 2, -s / 2, s, s, 5); c.fill();
+  c.fillStyle = me; c.beginPath(); c.roundRect(-s / 2, -s / 2, s, s, 5); c.fill();
   c.fillStyle = "#fff"; c.beginPath(); c.moveTo(s * .34, 0); c.lineTo(-s * .14, -s * .25); c.lineTo(-s * .14, s * .25); c.closePath(); c.fill();
   c.restore();
 }
@@ -834,15 +844,55 @@ async function runDemo() {
   } catch (e) { if (e !== "cancel") console.error(e); }
 }
 
-/* モックアップの操作 */
-$("bAuto").onclick = () => { const on = $("bAuto").getAttribute("aria-pressed") !== "true"; $("bAuto").setAttribute("aria-pressed", on); if (on) runDemo(); else gen++; };
+/* 手動操作（人が画面とコントローラで動かしている間。区切りは走行とカメラだけ） */
+function setManual(on) {
+  S.manual = on; $("chara").classList.toggle("auto", !on);
+  $("legDest").style.display = on ? "none" : ""; $("legMe").style.background = on ? "var(--orange)" : "var(--blue)";   // 手動では目的地を出さず、機体の印はオレンジ
+  if (camState.to === "drive") swapTag();
+}
+function manualRoute(pts) {   // 人が送る向きのままに走る（経路は地図に出さない）
+  R.route = [[R.x, R.y], ...pts]; R.seg = 0; R.total = 0;
+  return new Promise((ok) => { R.onArrive = ok; });
+}
+async function runManual() {
+  const g = ++gen, alive = () => { if (g !== gen) throw "cancel"; };
+  waiters.splice(0);
+  try {
+    R.route = null; await liftTo(0); alive();
+    for (;;) {
+      S.step = -1; S.sub = -1; S.owner = "";
+      go("drive", "drive"); setScene("人が操作して走らせています", "コントローラで、ロボットを動かしています。");
+      await manualRoute([[R.x + .8, R.y + .6], [4.6, 3.4], [5.8, 3.4], [6.6, 2.6]]); alive();
+      await wait(1200); alive();
+      await manualRoute([[5.6, 3.0], [4.2, 2.6], [3.0, 2.2]]); alive();
+      await wait(800); alive();
+      S.owner = "human"; go("camera", "camera"); setScene("カメラで盤の上を見ています", "人が画面でカメラを動かし、盤の上を確かめています。");
+      await wait(900); alive();
+      await liftTo(600); alive();
+      await move({ pitch: -30 }); await move({ yaw: 40 }); await wait(700); alive();
+      await move({ yaw: -30, pitch: -20 }); await wait(700); alive();
+      await move({ yaw: 0, pitch: 0 }); await liftTo(0); alive();
+      await wait(600); alive();
+    }
+  } catch (e) { if (e !== "cancel") console.error(e); }
+}
+
+/* モックアップの操作（自動デモ＝自律で測る流れ／手動操作＝人が動かす流れ） */
+function pressMock(id) {
+  for (const k of ["bAuto", "bHand"]) $(k).setAttribute("aria-pressed", k === id);
+  if (id === "bAuto") { setManual(false); runDemo(); }
+  else if (id === "bHand") { setManual(true); runManual(); }
+  else gen++;
+}
+$("bAuto").onclick = () => pressMock($("bAuto").getAttribute("aria-pressed") === "true" ? "" : "bAuto");
+$("bHand").onclick = () => pressMock($("bHand").getAttribute("aria-pressed") === "true" ? "" : "bHand");
 let prevTitle = null;
 $("bStop").onclick = () => {
   S.estop = !S.estop; $("bStop").setAttribute("aria-pressed", S.estop); $("stage").classList.toggle("stopped", S.estop);
   if (S.estop) { prevTitle = [curTitle, $("detail").textContent]; setScene("非常停止中", "非常停止ボタンで止めています。"); }
   else if (prevTitle) setScene(...prevTitle);
 };
-addEventListener("keydown", (e) => { if (e.key === "e") $("bStop").click(); });
+addEventListener("keydown", (e) => { if (e.key === "e") $("bStop").click(); if (e.key === "m") $("bHand").click(); });
 
 /* ───────── ループ ───────── */
 let last = performance.now(), trailAt = 0, prevFrame = performance.now();
@@ -877,7 +927,7 @@ window.__dbg = { S, J, R, camState };   // モックアップの確かめ用
 document.fonts.ready.then(async () => {
   requestAnimationFrame(frame);
   try { await loadRobot(); } catch (e) { console.error(e); $("loading").textContent = "機体の模型を読み込めませんでした"; }
-  runDemo();
+  if (location.hash.includes("manual")) pressMock("bHand"); else runDemo();
   if (location.hash.includes("stop")) setTimeout(() => $("bStop").click(), 4000);
 });
 </script>
