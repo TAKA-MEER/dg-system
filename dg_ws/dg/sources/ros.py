@@ -138,6 +138,15 @@ def conv_measure_goal_effect(m) -> Optional[Dict[str, float]]:
         return None
 
 
+def conv_panel_goal(m) -> Optional[Dict[str, Any]]:
+    """PanelArrival（/onsite/panel_goal）→ 試験の「盤へ」の行き先。`panel_id` が空なら「行き先なし」で None。"""
+    pid = _g(m, "panel_id", "")
+    if not pid:
+        return None
+    p = m.pose
+    return {"panel_id": pid, "x": float(p.position.x), "y": float(p.position.y), "yaw": _yaw(p.orientation)}
+
+
 def conv_pose_stamped(m) -> Dict[str, float]:
     p = m.pose
     return {"x": float(p.position.x), "y": float(p.position.y), "yaw": _yaw(p.orientation)}
@@ -200,6 +209,9 @@ class RosSource:
         sub("geometry_msgs.msg", "PoseStamped", "/onsite/summon_goal",
             lambda m: self._post(self.hub.update, "summon_goal", conv_pose_stamped(m)), default)
         sub("nav_msgs.msg", "Path", "/plan", self._on_plan, default)
+        # 試験の「盤へ」で選んだピン（th 51c7e5df の spec。PANEL_NAV の間だけ中身がある）
+        sub("th_system_msgs.msg", "PanelArrival", "/onsite/panel_goal",
+            lambda m: self._post(self.hub.update, "panel_goal", conv_panel_goal(m)), latched)
         sub("fk_msgs.msg", "AutoState", "/fk/auto/state", lambda m: self._post(self.hub.update, "measure", conv_auto_state(m)), latched)
         sub("fk_msgs.msg", "Layout", "/fk/auto/layout", lambda m: self._post(self.hub.update, "layout", conv_layout(m)), latched)
         sub("fk_msgs.msg", "PanelResults", "/fk/auto/results", lambda m: self._post(self.hub.update, "results", conv_results(m)), latched)

@@ -91,6 +91,7 @@ th_robot（th-system）           fk_robot（fk-system）       ss のコンテ�
 | `pins` | `/onsite/pins`（`PinList`） | `pins[].id`・`name`・`kind`（`HOME`/`PANEL`）・`pose`・`map_instance_id` | transient_local・depth 1 | 同じ QoS。待機場所・試験の盤の位置と名前 |
 | `goal`（材料） | `/system/effect`（`StateEffect`） | `name == "measure_goal"` の `args_json` の `x`・`y`・`yaw` | reliable・depth 10・事象時 | **volatile なので dg が後から繋ぐと取りこぼす。**取りこぼしたら §3 の次の手で補う |
 | `goal`（材料） | `/onsite/summon_goal`（`PoseStamped`） | `pose` | （venue_navigator の購読に合わせる） | 呼び寄せの行き先 |
+| `goal`（材料） | `/onsite/panel_goal`（`PanelArrival`） | `panel_id`（空なら行き先なし）・`pose` | reliable・transient_local・depth 1。変わったときだけ | 試験の「盤へ」で選んだピン。**`PANEL_NAV` の間だけ中身がある**（th spec `51c7e5df`。th の main へのマージ待ち） |
 | `route` | `/plan`（`nav_msgs/Path`） | `poses` | Nav2 `planner_server` の既定（volatile） | 走る道。th は経路を 1 回計算して使い回す（venue_navigator）ので、計算したときだけ届く。**`/system/state` が走行の段を抜けたら捨てる** |
 | `scan` | `/scan`（`LaserScan`） | `ranges`・角度 | SensorDataQoS（best_effort） | **`DG-O7` が決まるまで購読しない**（§5） |
 
@@ -131,7 +132,8 @@ th のモードごとに、行き先の出どころを決める。**どれも取
 | th のモード | 行き先 | 名前 | 出どころの確かさ |
 | --- | --- | --- | --- |
 | `AUTO_MEASURE` | fk `AutoState.goal_*`（入ったら。fk は当面入れる計画なし）→ `/system/effect` の `measure_goal`（最後に受けたもの。`/measure/status` に行き先の欄は無い） | fk `AutoState.panel_id` を「盤 N」に | 確か。**dg が後から繋いで取りこぼしたら**、`/plan` の終点を使う（下） |
-| `PANEL_NAV`・`AT_PANEL` | **`/plan` の終点に 0.5 m 以内で最も近い `PANEL` のピン** | ピンの `name` | **推し量り。**th は選んだピンをサービスの要求で受けるだけで、トピックに出していない。**th への申し送り**（行き先のピン ID を `/system/state` か別のトピックに出してほしい） |
+| `PANEL_NAV` | **th の `/onsite/panel_goal`**（2026-12-09 th が承認・実装中） | ピン ID からピンの `name`（無ければ ID） | 確か |
+| `PANEL_NAV`（th が出していないとき）・`AT_PANEL` | `/plan` の終点に 0.5 m 以内で最も近い `PANEL` のピン | ピンの `name` | 推し量り（`basis: plan_pin`）。th が古い・`AT_PANEL`（th は行き先なしを出す）のとき |
 | `HOME_NAV`・`PREP`（戻る） | `kind == HOME` のピン | 「待機場所」 | 確か（th と同じ決め方。venue_navigator `_current_goal`） |
 | `SUMMON` | `/onsite/summon_goal` | 「呼んだ人のところ」 | 確か |
 | `REPLAY` | 経路の終点（`/route/preview` の最後。`odom` フレームなので地図に重ねない） | `/route/status` の `current.name` | 名前だけ確か。位置は出さない。**未実装**（`/route/status` をまだ読んでいない） |
@@ -186,7 +188,7 @@ th のモードごとに、行き先の出どころを決める。**どれも取
 | 段 | 相手 | `ROS_DOMAIN_ID` | 確かめること | 必要なもの |
 | --- | --- | --- | --- | --- |
 | R0 | なし（偽の情報源） | 79 | §6 の試験。直した変換（§2）の試験 | — |
-| R1 | **fk の sim**（fk `fk_ws/sim/sim_up.sh`。th の本物の Gazebo＋Nav2・hve の偽の昇降部・本物の ss・fk。手順は fk `fk_ws/sim/README.md`「自律測定を通す」） | **78**（固定） | 自律測定 1 回分で、場面・行き先・盤の結果・`/ui/active_screen`（fk の画面）・`vision` が表示に出る。sim は腕なし（`mechanism_bypass`）なので腕・お立会は確かめられない | **起こす前に fk のユーザーに声をかける**（PC を共有する）。UDP だけでないと「一覧に出るのに 0 件しか届かない」。PC が重いと Nav2 が上がらず全盤 `no_path` になる |
+| R1 | **fk の sim**（th の本物の Gazebo＋Nav2・hve の偽の昇降部・本物の ss・fk） | sim に合わせる | 自律測定 1 回分で、場面・行き先・盤の結果・`/ui/active_screen`（fk の画面）・`vision` が表示に出る。sim は腕なしなので腕・お立会は確かめられない | **起こし方と落とし穴は写さない。**fk の [fk_ws/sim/README.md](../../../../fk-system/fk_ws/sim/README.md) と fk [CLAUDE.md](../../../../fk-system/CLAUDE.md)「環境の癖・注意点」を読む（fk の頼み 2026-12-09。写しは fk が直ったときに古くなる）。**起こす前に fk のユーザーに声をかける**（PC を共有する） |
 | R2 | **th の実機（止めたまま）** | 10 | `ros2 node info /dg_collector` が読むだけ（§6）。地図・位置・ピン・画面の前後が出る。**th の周期が落ちない**（§8） | ユーザーが th を起こしているとき。`th_robot` には触らない |
 | R3 | th の実機（走らせる） | 10 | 手動走行・試験（盤へ・待機場所へ）で、行き先・残りの距離・面の切り替えが合う。地図作りの間の負荷 | 同上。ユーザーが操作する |
 | R4 | hve（昇降部・カメラモジュール） | — | `state.modules` に `dg` が `observe` で載る。人が昇降・カメラを動かすと hve の面に移る。映像の中継で無線の量が足りる。省電力のときは映像が止まって見える（エラーにならない）ので `power` で見分ける | 現地で昇降部の IP（`hve_lift_url`） |
@@ -241,4 +243,4 @@ th の PC（GPU なし）。**dg を起こす前と後で比べる**（同じ操
 | hve | 昇降部・カメラモジュールの `/ws/module` へ `observe` で 1 本ずつ、映像 1 本の中継、IP を `modules` から引くこと、**すべて了承（ユーザー承認済み。hve `703479f` に記録）**。`observe` は省電力の判定で「操作」に数えない。hve の画面が前に出ていることを出す予定は無い（持ち主が `human` かで決める案でよい） | 接続を既定で入れた（`hve_cam_ws: true`。昇降部は現地で `hve_lift_url` を与える） |
 | fk | `GET /api/witness` 0.5 s ごとは可（形は保証しない・W-3・W-4 の欄は中間発表のあと消える）。`AutoState.goal_*` を入れる計画は無い。腕の角度を外へ出す予定は無い（腕の制御器の USB シリアルも開かないこと）。sim は th の本物の Gazebo＋Nav2・domain 78 | 欄を拾い読みにし、無ければ None。§7 R1 を直した。`DG-O24` は `arm_out`・`arm_stowed`・お立会の間は witness の `arm_*` で見せる |
 | ss | 購読は問題なし。版は **`"4"`**。feedback は段が変わるときに 1 回だけ | 知っている版を 4 にした |
-| th | `PANEL_NAV` の行き先のピンを出すのは **th のユーザーの承認待ち**（承認されたら spec → コードの順で直し、コミットを知らせる）。`/system/effect` は volatile、`/ui/active_screen` は開いている画面が無いと何も来ない、`/safety/limiter_status` は best_effort | §3 の推し量りのまま。th の知らせを待つ |
+| th | `PANEL_NAV` の行き先のピンを出すのは **承認された**（th spec `51c7e5df`。`/onsite/panel_goal`・`PanelArrival`・transient_local。main へのマージ後にコミットを知らせる）。`/system/effect` は volatile、`/ui/active_screen` は開いている画面が無いと何も来ない、`/safety/limiter_status` は best_effort | `/onsite/panel_goal` を先に読むようにした（無ければ推し量りに戻る）。実物での確認は th のマージ後 |

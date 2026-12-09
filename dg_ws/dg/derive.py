@@ -78,7 +78,8 @@ def _goal(name, x, y, yaw, kind, basis) -> Dict[str, Any]:
 def resolve_goal(robot: Optional[Dict[str, Any]], measure: Optional[Dict[str, Any]],
                  pins: Optional[Sequence[Dict[str, Any]]], effect_goal: Optional[Dict[str, Any]],
                  summon_goal: Optional[Dict[str, Any]], route: Optional[Dict[str, Any]],
-                 pose: Optional[Dict[str, Any]], match_m: float = 0.5) -> Optional[Dict[str, Any]]:
+                 pose: Optional[Dict[str, Any]], match_m: float = 0.5,
+                 panel_goal: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """th のモードごとに行き先を決め、残りの距離を足して返す。決められなければ None。
 
     古い区分は呼ぶ側で None にして渡す。
@@ -101,8 +102,13 @@ def resolve_goal(robot: Optional[Dict[str, Any]], measure: Optional[Dict[str, An
             goal = _goal(name, effect_goal["x"], effect_goal["y"], effect_goal.get("yaw"), "panel", "effect")
         elif route_end is not None:
             goal = _goal(name, route_end[0], route_end[1], None, "panel", "plan")
+    elif mode == "PANEL_NAV" and panel_goal:
+        # th が選んだピンを出している（/onsite/panel_goal）。名前はピンの一覧から引く
+        pin = next((p for p in pins if p.get("id") == panel_goal["panel_id"]), None)
+        name = (pin or {}).get("name") or panel_goal["panel_id"]
+        goal = _goal(name, panel_goal["x"], panel_goal["y"], panel_goal.get("yaw"), "panel", "th")
     elif mode in ("PANEL_NAV", "AT_PANEL"):
-        # 選んだピンは th の外に出ていない（申し送り中）。経路の終点に近いピンから推し量る
+        # th が行き先を出していない（th が古い・AT_PANEL）ときは、経路の終点に近いピンから推し量る
         if route_end is not None:
             pin = _nearest_pin(pins, "PANEL", route_end[0], route_end[1], match_m)
             if pin is not None:

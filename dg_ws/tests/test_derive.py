@@ -122,3 +122,13 @@ def test_settle_holds_until_stable():
     assert s.step(1.5, "fk") == "th"
     assert s.step(3.0, "fk") == "th"
     assert s.step(3.5, "fk") == "fk"
+
+
+def test_panel_nav_uses_th_panel_goal_first():
+    pg = {"panel_id": "b", "x": 4.0, "y": 3.0, "yaw": 0.0}
+    g = resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, ROUTE_A, POSE0, panel_goal=pg)
+    assert g["name"] == "盤 B" and g["basis"] == "th" and g["remaining_basis"] == "line"
+    g = resolve_goal({"mode": "PANEL_NAV"}, None, [], None, None, None, POSE0, panel_goal=pg)
+    assert g["name"] == "b"   # ピンの一覧が無ければ ID のまま
+    # th が「行き先なし」（None）なら推し量りに戻る
+    assert resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, ROUTE_A, POSE0)["basis"] == "plan_pin"
