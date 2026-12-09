@@ -132,3 +132,9 @@ def test_panel_nav_uses_th_panel_goal_first():
     assert g["name"] == "b"   # ピンの一覧が無ければ ID のまま
     # th が「行き先なし」（None）なら推し量りに戻る
     assert resolve_goal({"mode": "PANEL_NAV"}, None, PINS, None, None, ROUTE_A, POSE0)["basis"] == "plan_pin"
+
+
+def test_at_panel_keeps_th_panel_goal():
+    pg = {"panel_id": "a", "x": 4.0, "y": 0.0, "yaw": 0.0}
+    g = resolve_goal({"mode": "AT_PANEL"}, None, PINS, None, None, None, {"x": 4.0, "y": 0.0, "yaw": 0}, panel_goal=pg)
+    assert g["name"] == "盤 A" and g["basis"] == "th" and g["remaining_m"] == 0.0

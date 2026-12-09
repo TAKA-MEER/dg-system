@@ -210,8 +210,7 @@ class RosSource:
             lambda m: self._post(self.hub.update, "summon_goal", conv_pose_stamped(m)), default)
         sub("nav_msgs.msg", "Path", "/plan", self._on_plan, default)
         # 試験の「盤へ」で選んだピン（th 51c7e5df の spec。PANEL_NAV の間だけ中身がある）
-        sub("th_system_msgs.msg", "PanelArrival", "/onsite/panel_goal",
-            lambda m: self._post(self.hub.update, "panel_goal", conv_panel_goal(m)), latched)
+        sub("th_system_msgs.msg", "PanelArrival", "/onsite/panel_goal", self._on_panel_goal, latched)
         sub("fk_msgs.msg", "AutoState", "/fk/auto/state", lambda m: self._post(self.hub.update, "measure", conv_auto_state(m)), latched)
         sub("fk_msgs.msg", "Layout", "/fk/auto/layout", lambda m: self._post(self.hub.update, "layout", conv_layout(m)), latched)
         sub("fk_msgs.msg", "PanelResults", "/fk/auto/results", lambda m: self._post(self.hub.update, "results", conv_results(m)), latched)
@@ -248,6 +247,8 @@ class RosSource:
                 self._post(self.hub.update, "effect_goal", None)
             if mode != "SUMMON":
                 self._post(self.hub.update, "summon_goal", None)
+            if mode not in ("PANEL_NAV", "AT_PANEL"):
+                self._post(self.hub.update, "panel_goal", None)
         self._post(self.hub.update, "robot", dict(self._robot))
 
     def _on_faults(self, m) -> None:
@@ -268,6 +269,14 @@ class RosSource:
         now = s["recv"]
         self._screens = {k: v for k, v in self._screens.items() if now - v["recv"] < 30.0}
         self._post(self.hub.update, "screens", {k: dict(v) for k, v in self._screens.items()})
+
+    def _on_panel_goal(self, m) -> None:
+        goal = conv_panel_goal(m)
+        # 盤に着く（AT_PANEL）と th は「行き先なし」を出すが、th の中では選んだ行き先が残っている（th 2026-12-09）。
+        # 着いた盤の名前を出し続けるため、AT_PANEL・ESTOP・CARRY の間の「行き先なし」は捨てる
+        if goal is None and self._robot.get("mode") in ("AT_PANEL",) + KEEP_ACROSS:
+            return
+        self._post(self.hub.update, "panel_goal", goal)
 
     def _on_effect(self, m) -> None:
         goal = conv_measure_goal_effect(m)

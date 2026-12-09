@@ -102,13 +102,14 @@ def resolve_goal(robot: Optional[Dict[str, Any]], measure: Optional[Dict[str, An
             goal = _goal(name, effect_goal["x"], effect_goal["y"], effect_goal.get("yaw"), "panel", "effect")
         elif route_end is not None:
             goal = _goal(name, route_end[0], route_end[1], None, "panel", "plan")
-    elif mode == "PANEL_NAV" and panel_goal:
-        # th が選んだピンを出している（/onsite/panel_goal）。名前はピンの一覧から引く
+    elif mode in ("PANEL_NAV", "AT_PANEL") and panel_goal:
+        # th が選んだピンを出している（/onsite/panel_goal）。AT_PANEL は着く前に受けたものを dg が残している。
+        # 名前はピンの一覧から引く
         pin = next((p for p in pins if p.get("id") == panel_goal["panel_id"]), None)
         name = (pin or {}).get("name") or panel_goal["panel_id"]
         goal = _goal(name, panel_goal["x"], panel_goal["y"], panel_goal.get("yaw"), "panel", "th")
     elif mode in ("PANEL_NAV", "AT_PANEL"):
-        # th が行き先を出していない（th が古い・AT_PANEL）ときは、経路の終点に近いピンから推し量る
+        # th が行き先を出していない（th が古い・dg が着いたあとに繋いだ）ときは、経路の終点に近いピンから推し量る
         if route_end is not None:
             pin = _nearest_pin(pins, "PANEL", route_end[0], route_end[1], match_m)
             if pin is not None:

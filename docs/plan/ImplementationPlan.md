@@ -46,7 +46,7 @@ th-system [ImplementationPlan.md](../../../th-system/docs/plan/ImplementationPla
 | `WP-CAM-01` | カメラ映像の中継（見ている表示があるときだけ 1 本張る） | 切り出しは**自動試験あり**。中継は**未検証**（spec `DG-O11`） |
 | `WP-REAL-01` | **読むだけを試験で縛る**（`tests/test_readonly.py`。[-real](detailed/DetailedDesign-real.md) §6） | **自動試験あり**（2026-12-09。`tests/test_readonly.py`） |
 | `WP-REAL-02` | ROS 2 の読み方を今の相手に合わせる: `/system/state`・`/measure/status` を transient_local で、`AutoState` の新しい欄、`/onsite/pins`・`/ui/active_screen`・`/system/effect`・`/plan` を足す（[-real](detailed/DetailedDesign-real.md) §2.1〜§2.3） | 変換は**自動試験あり**（2026-12-09）。本物の相手には未接続 |
-| `WP-REAL-03` | 行き先と残りの距離（[-real](detailed/DetailedDesign-real.md) §3） | **自動試験あり**（`tests/test_derive.py`）。`REPLAY` は未実装。`PANEL_NAV` は th の `/onsite/panel_goal` を先に読む（th のマージ待ち） |
+| `WP-REAL-03` | 行き先と残りの距離（[-real](detailed/DetailedDesign-real.md) §3） | **自動試験あり**（`tests/test_derive.py`）。`REPLAY` は未実装。`PANEL_NAV`・`AT_PANEL` は th の `/onsite/panel_goal`（th `c6a7f7ed`） |
 | `WP-REAL-04` | いま開いている操作画面（[-real](detailed/DetailedDesign-real.md) §4） | **自動試験あり**（同上） |
 | `WP-REAL-05` | hve: 昇降部の `state.modules`・`arm` の読み取り、カメラモジュールの状態（`hve_cam.py`。向き・持ち主・省電力）、カメラの IP を `modules` から引く（[-real](detailed/DetailedDesign-real.md) §2.4） | 読み取りは**自動試験あり**。接続は**未検証**（hve 了承済み `DG-D14`） |
 | `WP-REAL-06` | fk のお立会の流れ（`fk_witness.py`。GET だけ） | 読み取りは**自動試験あり**。接続は**未検証**（fk 了承済み。設定 `witness_url` で入れる） |
@@ -59,7 +59,7 @@ th-system [ImplementationPlan.md](../../../th-system/docs/plan/ImplementationPla
 | --- | --- | --- |
 | 1 | **fk の sim に繋ぐ（R1）**。起こす前に fk のユーザーに声をかける（PC を共有）。domain 78・UDP だけ（[-real](detailed/DetailedDesign-real.md) §7） | 未着手 |
 | 2 | hve-system へ申し送り（昇降部・カメラモジュールへ `observe` で 1 本ずつ・映像の中継） | **了承**（2026-12-09。hve `703479f`。`DG-D14`） |
-| 2a | **th-system へ申し送り**: 試験の「盤へ」（`PANEL_NAV`）で選んだピンの ID を、状態として外に出してほしい（いまはサービスの要求で受けるだけ。dg は `/plan` の終点から推し量っている。spec `DG-O16`） | **承認**（2026-12-09。th spec `51c7e5df`。`/onsite/panel_goal`）。dg は読む形を作った。th の main へのマージの知らせを待つ |
+| 2a | **th-system へ申し送り**: 試験の「盤へ」（`PANEL_NAV`）で選んだピンの ID を、状態として外に出してほしい（いまはサービスの要求で受けるだけ。dg は `/plan` の終点から推し量っている。spec `DG-O16`） | **済み**（th main `c6a7f7ed`。`/onsite/panel_goal`）。dg は読む形を作った（`b094acb` ほか）。実物は R2・R3 で確かめる |
 | 2b | **fk-system へ申し送り**: dg がお立会の仮の流れの `GET /api/witness` を 0.5 s ごとに読んでよいか（`DG-O22`）。`AutoState.goal_*`（案）を入れる予定があるか。腕の角度を外に出す予定があるか（`DG-O24`） | **返事あり**（2026-12-09。witness の GET は可。goal・腕の角度を出す計画は無い。[-real](detailed/DetailedDesign-real.md) §11） |
 | 3 | **ユーザーに確かめる**: [Spec-open.md](spec/Spec-open.md) の `DG-O1`（原則）・`DG-O3`（言い方）・`DG-O6`（見せない情報）。とくに場面の文言は観客・お客様の前に出るので、実物の言い回しを決めてもらう | 未着手 |
 | 4 | 実機で th と同じ PC の CPU を測る（dg を起こす前と後で th の認識・計画の周期が落ちないか。spec `DG-P2`） | 未着手 |

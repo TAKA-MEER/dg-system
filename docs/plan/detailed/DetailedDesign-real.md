@@ -91,7 +91,7 @@ th_robot（th-system）           fk_robot（fk-system）       ss のコンテ�
 | `pins` | `/onsite/pins`（`PinList`） | `pins[].id`・`name`・`kind`（`HOME`/`PANEL`）・`pose`・`map_instance_id` | transient_local・depth 1 | 同じ QoS。待機場所・試験の盤の位置と名前 |
 | `goal`（材料） | `/system/effect`（`StateEffect`） | `name == "measure_goal"` の `args_json` の `x`・`y`・`yaw` | reliable・depth 10・事象時 | **volatile なので dg が後から繋ぐと取りこぼす。**取りこぼしたら §3 の次の手で補う |
 | `goal`（材料） | `/onsite/summon_goal`（`PoseStamped`） | `pose` | （venue_navigator の購読に合わせる） | 呼び寄せの行き先 |
-| `goal`（材料） | `/onsite/panel_goal`（`PanelArrival`） | `panel_id`（空なら行き先なし）・`pose` | reliable・transient_local・depth 1。変わったときだけ | 試験の「盤へ」で選んだピン。**`PANEL_NAV` の間だけ中身がある**（th spec `51c7e5df`。th の main へのマージ待ち） |
+| `goal`（材料） | `/onsite/panel_goal`（`PanelArrival`） | `panel_id`（空なら行き先なし）・`pose` | reliable・transient_local・depth 1。変わったときだけ | 試験の「盤へ」で選んだピン。**`PANEL_NAV` の間だけ中身がある**（th マージ `c6a7f7ed`。実機は th の `colcon build` し直しのあと・th R-117）。盤に着くと th は「行き先なし」を出すが th の中では残っているので、**dg は `AT_PANEL`・`ESTOP`・`CARRY` の間の「行き先なし」を捨て、着いた盤の名前を出し続ける** |
 | `route` | `/plan`（`nav_msgs/Path`） | `poses` | Nav2 `planner_server` の既定（volatile） | 走る道。th は経路を 1 回計算して使い回す（venue_navigator）ので、計算したときだけ届く。**`/system/state` が走行の段を抜けたら捨てる** |
 | `scan` | `/scan`（`LaserScan`） | `ranges`・角度 | SensorDataQoS（best_effort） | **`DG-O7` が決まるまで購読しない**（§5） |
 
@@ -132,8 +132,8 @@ th のモードごとに、行き先の出どころを決める。**どれも取
 | th のモード | 行き先 | 名前 | 出どころの確かさ |
 | --- | --- | --- | --- |
 | `AUTO_MEASURE` | fk `AutoState.goal_*`（入ったら。fk は当面入れる計画なし）→ `/system/effect` の `measure_goal`（最後に受けたもの。`/measure/status` に行き先の欄は無い） | fk `AutoState.panel_id` を「盤 N」に | 確か。**dg が後から繋いで取りこぼしたら**、`/plan` の終点を使う（下） |
-| `PANEL_NAV` | **th の `/onsite/panel_goal`**（2026-12-09 th が承認・実装中） | ピン ID からピンの `name`（無ければ ID） | 確か |
-| `PANEL_NAV`（th が出していないとき）・`AT_PANEL` | `/plan` の終点に 0.5 m 以内で最も近い `PANEL` のピン | ピンの `name` | 推し量り（`basis: plan_pin`）。th が古い・`AT_PANEL`（th は行き先なしを出す）のとき |
+| `PANEL_NAV`・`AT_PANEL` | **th の `/onsite/panel_goal`**（th `c6a7f7ed`。`AT_PANEL` は着く前に受けたものを dg が残す） | ピン ID からピンの `name`（無ければ ID） | 確か |
+| 同上（受けていないとき） | `/plan` の終点に 0.5 m 以内で最も近い `PANEL` のピン | ピンの `name` | 推し量り（`basis: plan_pin`）。th が古い・dg が着いたあとに繋いだとき |
 | `HOME_NAV`・`PREP`（戻る） | `kind == HOME` のピン | 「待機場所」 | 確か（th と同じ決め方。venue_navigator `_current_goal`） |
 | `SUMMON` | `/onsite/summon_goal` | 「呼んだ人のところ」 | 確か |
 | `REPLAY` | 経路の終点（`/route/preview` の最後。`odom` フレームなので地図に重ねない） | `/route/status` の `current.name` | 名前だけ確か。位置は出さない。**未実装**（`/route/status` をまだ読んでいない） |
@@ -243,4 +243,4 @@ th の PC（GPU なし）。**dg を起こす前と後で比べる**（同じ操
 | hve | 昇降部・カメラモジュールの `/ws/module` へ `observe` で 1 本ずつ、映像 1 本の中継、IP を `modules` から引くこと、**すべて了承（ユーザー承認済み。hve `703479f` に記録）**。`observe` は省電力の判定で「操作」に数えない。hve の画面が前に出ていることを出す予定は無い（持ち主が `human` かで決める案でよい） | 接続を既定で入れた（`hve_cam_ws: true`。昇降部は現地で `hve_lift_url` を与える） |
 | fk | `GET /api/witness` 0.5 s ごとは可（形は保証しない・W-3・W-4 の欄は中間発表のあと消える）。`AutoState.goal_*` を入れる計画は無い。腕の角度を外へ出す予定は無い（腕の制御器の USB シリアルも開かないこと）。sim は th の本物の Gazebo＋Nav2・domain 78 | 欄を拾い読みにし、無ければ None。§7 R1 を直した。`DG-O24` は `arm_out`・`arm_stowed`・お立会の間は witness の `arm_*` で見せる |
 | ss | 購読は問題なし。版は **`"4"`**。feedback は段が変わるときに 1 回だけ | 知っている版を 4 にした |
-| th | `PANEL_NAV` の行き先のピンを出すのは **承認された**（th spec `51c7e5df`。`/onsite/panel_goal`・`PanelArrival`・transient_local。main へのマージ後にコミットを知らせる）。`/system/effect` は volatile、`/ui/active_screen` は開いている画面が無いと何も来ない、`/safety/limiter_status` は best_effort | `/onsite/panel_goal` を先に読むようにした（無ければ推し量りに戻る）。実物での確認は th のマージ後 |
+| th | `PANEL_NAV` の行き先のピンを出すのは **承認された**（th spec `51c7e5df`。`/onsite/panel_goal`・`PanelArrival`・transient_local。main にマージ `c6a7f7ed`。launch_testing で確認済み・実機は未確認〔th R-117〕）。`/system/effect` は volatile、`/ui/active_screen` は開いている画面が無いと何も来ない、`/safety/limiter_status` は best_effort | `/onsite/panel_goal` を先に読むようにした（無ければ推し量りに戻る）。実物での確認は R2・R3 で |
