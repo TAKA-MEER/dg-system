@@ -146,6 +146,10 @@ def test_fake_witness_scenario():
     assert faces == ["th", "hve", "th", "fk", "th"]
     # 区切り（デザイン §3.8）: 走行 → カメラ（人が昇降機・カメラ）→ 走行（盤の前）→ 測定 → 走行
     assert cuts == ["drive", "camera", "drive", "measure", "drive"]
+    # 測定の工程のカード（お立会の 5 段）: 最後は全部済み、盤 2 を 1 面測った
+    proc = snap["proc"]
+    assert proc["flow"] == "witness" and proc["done"] == [0, 1, 2, 3, 4] and proc["count"] == 1
+    assert [p["label"] for p in snap["pins"] if p["kind"] == "PANEL"] == ["盤 1", "盤 2", "盤 3"]
 
 
 def test_quiet_scene_waits_after_human_operation_but_not_estop():

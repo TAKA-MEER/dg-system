@@ -3,148 +3,906 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>dg — 観客ビュー</title>
-<link rel="stylesheet" href="/static/dg.css">
+<title>dg — 実演発表ビュー</title>
 <style>
-  /* 大画面の観客ビュー（spec §4.1）。16:9 で 3 m 先から読める字。vw/vh で画面に追従する。 */
-  body { overflow: hidden; cursor: none; }
-  .stage { display: grid; height: 100vh; padding: 2vh 2vw; gap: 2vh 2vw;
-    grid-template-columns: 1fr 30vw; grid-template-rows: auto 1fr auto;
-    grid-template-areas: "scene scene" "map side" "caption caption"; }
-
-  .scene { grid-area: scene; display: flex; align-items: center; gap: 2vw; }
-  .scene-bar { width: 1.2vw; align-self: stretch; background: var(--scene); border-radius: 0.4vw; }
-  .scene-text { flex: 1; min-width: 0; }
-  .scene-title { font-size: clamp(32px, 5.2vw, 120px); font-weight: 700; line-height: 1.15; letter-spacing: 0.02em;
-    color: var(--scene); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .scene-detail { font-size: clamp(16px, 1.9vw, 44px); color: var(--sub); margin-top: 0.4vh; }
-  .scene.blink .scene-bar { animation: blink 1s steps(2, start) infinite; }
-  @keyframes blink { to { visibility: hidden; } }
-  .progress { text-align: right; font-size: clamp(16px, 1.6vw, 36px); color: var(--sub); white-space: nowrap; }
-  .progress b { font-family: var(--num); font-size: 2.2em; color: var(--fg); font-weight: 700; }
-
-  .map { grid-area: map; position: relative; background: var(--panel); border-radius: 1vw; overflow: hidden; }
-  .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .map .legend { position: absolute; left: 1.2vw; bottom: 1.2vh; display: flex; gap: 1.4vw;
-    font-size: clamp(12px, 1.1vw, 24px); color: var(--sub); }
-  .legend i { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.4em; vertical-align: -0.1em; border-radius: 2px; }
-
-  .side { grid-area: side; display: flex; flex-direction: column; gap: 2vh; min-height: 0; }
-  .camera { position: relative; background: #000; border-radius: 1vw; overflow: hidden; aspect-ratio: 16 / 9; }
-  .camera img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .camera .tag, .box h2 { font-size: clamp(12px, 1.1vw, 24px); color: var(--sub); font-weight: 400; margin: 0; }
-  .camera .tag { position: absolute; left: 0.8vw; top: 0.6vh; background: rgba(0,0,0,.55); padding: 0.1em 0.5em; border-radius: 4px; }
-  .box { background: var(--panel); border-radius: 1vw; padding: 1.6vh 1.4vw; }
-  .lift { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-  .lift-body { flex: 1; display: flex; align-items: stretch; gap: 1.4vw; min-height: 0; margin-top: 1vh; }
-  .lift-track { width: 2.4vw; background: var(--grid); border-radius: 0.6vw; position: relative; }
-  .lift-fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--robot); border-radius: 0.6vw; transition: height .2s linear; }
-  .lift-num { align-self: flex-end; font-family: var(--num); font-size: clamp(28px, 4vw, 96px); font-weight: 700; line-height: 1; }
-  .lift-num small { font-size: 0.4em; color: var(--sub); margin-left: 0.2em; }
-  .lift-dir { font-size: clamp(14px, 1.5vw, 34px); color: var(--active); min-height: 1.3em; }
-
-  .caption { grid-area: caption; display: flex; align-items: baseline; gap: 1.5vw; min-height: 5.5vh;
-    border-top: 1px solid var(--line); padding-top: 1.4vh; }
-  .caption time { font-family: var(--num); font-size: clamp(14px, 1.3vw, 30px); color: var(--muted); }
-  .caption .text { font-size: clamp(20px, 2.6vw, 60px); font-weight: 700; animation: rise .4s ease-out; }
-  @keyframes rise { from { transform: translateY(0.4em); opacity: 0; } }
-  .corner { position: fixed; right: 2vw; bottom: 1.4vh; }
-  .waiting-overlay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
-    font-size: clamp(16px, 1.8vw, 40px); }
+/* 字体は手元に置く（会場でネットが無くても同じ字で出す）。OFL: /static/fonts/OFL-*.txt */
+@font-face { font-family: "BIZ UDPGothic"; font-weight: 400; src: url(/static/fonts/BIZUDPGothic-Regular.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "BIZ UDPGothic"; font-weight: 700; src: url(/static/fonts/BIZUDPGothic-Bold.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 100 700; src: url(/static/fonts/IBMPlexSans-VF.ttf) format("truetype"); font-display: swap; }
 </style>
+<style>
+/* 実演発表ビュー 第2案（デザイン仕様書 Spec-design.md §3.8。DG-D17）。見た目はデザイン担当のモックアップ mockup/stage2.html の写し。
+   見た目の部分（CSS・割り付け・3D・札・カード）はモックアップのまま、筋書き（自動デモ）を /ws の値で動かす apply() に替えた。
+   **見た目を変えるときは、デザインがモックアップを直したあとに、同じところをこの写しへ手で合わせる**（DG-D10。ここで見た目を変えない）。1920×1080 の舞台を窓に合わせて縮める。
+   左右の 2 列。片側に場面の題と機体の 3D モデル（機体の状態だけ。盤や会場は描かない）、反対側に地図かカメラ映像と、測定の工程。
+   走行・カメラ・測定の区切りで左右が入れ替わり、題・時計・カードは少しずつずれて、持ち上げて置き直すように動く。白い地に 6 色（DG-D11・DG-D12）。 */
+:root {
+  --font: "BIZ UDPGothic", "BIZ UDゴシック", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+  --num: "IBM Plex Sans", "BIZ UDPGothic", sans-serif;
+  --blue: #0785D5; --blue-l: #91BDE8; --blue-p: #D9EAF5; --orange: #FF823F; --bg: #FFFFFF; --ink: #111111;
+  --red: #D7261E;   /* 非常停止・安全のための停止だけ（例外） */
+  --ink-2: color-mix(in srgb, var(--ink) 64%, var(--bg));
+  --ink-3: color-mix(in srgb, var(--ink) 40%, var(--bg));
+  --rule: color-mix(in srgb, var(--ink) 10%, var(--bg));
+  --wash: color-mix(in srgb, var(--blue-p) 38%, var(--bg));
+  --scene: var(--blue);
+  --ease: cubic-bezier(.7, 0, .2, 1);
+  --move: 1.25s;   /* 置き直しの長さ */
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; }
+#fit { position: fixed; inset: 0; display: grid; place-items: center; }
+#stage { width: 1920px; height: 1080px; position: relative; overflow: hidden; background: var(--bg); transform-origin: center center; flex: none; }
+
+/* 舞台いっぱいの 3D（機体は左右どちらかの列に映す） */
+#bg, #gl { position: absolute; inset: 0; width: 1920px; height: 1080px; display: block; }
+#loading { position: absolute; left: 50%; top: 600px; transform: translateX(-50%); font-size: 28px; color: var(--ink-3); transition: opacity .6s; }
+#overlay { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 2; transition: opacity .4s; }
+
+/* 動かす要素（位置と大きさは JS が決め、置き直すときは CSS の移り変わりで動く） */
+.mv { position: absolute; z-index: 3; }
+
+/* ── いまの場面（機体の列の上） ── */
+.head { padding: 12px 0 40px; }
+/* 3D と背景の柄の上でも読めるよう、字のまわりだけ白くにじませる（四角い下地は置かない） */
+.head .title, .head .detail, .head .lead, .caption, .clock { text-shadow: 0 0 10px #fff, 0 0 18px #fff, 0 0 28px #fff; }
+.lead { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 700; color: var(--ink-2); margin: 0; }
+.lead i { position: relative; width: 13px; height: 13px; border-radius: 50%; background: var(--scene); transition: background-color .5s; }
+.lead i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--scene); animation: ring 1.8s ease-out infinite; }
+@keyframes ring { from { transform: scale(1); opacity: .8; } to { transform: scale(2.8); opacity: 0; } }
+.title { font-size: 72px; font-weight: 700; line-height: 1.15; letter-spacing: .02em; margin-top: 8px; min-height: 1.15em; position: relative; transition: color .4s; white-space: nowrap; }   /* 折り返さない。収まらないときは字を小さくする（setScene） */
+.title .ch { display: inline-block; animation: chIn .6s var(--ease) both; }
+.title .old { position: absolute; left: 0; top: 0; right: 0; }
+.title .old .ch { animation: chOut .35s var(--ease) both; }
+@keyframes chIn { from { transform: translateY(60%); filter: blur(5px); opacity: 0; } }
+@keyframes chOut { to { transform: translateY(-60%); filter: blur(5px); opacity: 0; } }
+.detail { font-size: 26px; line-height: 1.4; color: var(--ink-2); margin-top: 6px; min-height: 1.4em; transition: opacity .4s; }
+.clock { font-family: var(--num); font-weight: 500; font-size: 42px; line-height: 1; color: var(--ink-2); font-variant-numeric: tabular-nums; transition-property: left, top, width; }
+
+/* ── カード（地図・カメラ映像・測定の工程） ── */
+.card { border-radius: 22px; overflow: hidden; background: var(--wash); border: 1px solid var(--rule); box-shadow: 0 10px 30px -24px rgba(17,17,17,.4); }
+.card canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.card .name { position: absolute; left: 20px; bottom: 14px; font-size: 22px; color: var(--ink-2); }
+.feed { background: var(--ink); border: 0; }
+.feed .name { color: #fff; background: rgba(17,17,17,.6); padding: 4px 12px; border-radius: 8px; left: 16px; bottom: 14px; }
+.osd { position: absolute; left: 16px; top: 16px; display: flex; gap: 8px; }
+.osd span { display: flex; align-items: center; gap: 9px; font-size: 20px; font-weight: 700; color: #fff; background: rgba(17,17,17,.6); padding: 5px 13px; border-radius: 999px; }
+.osd .rec::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: blink 1.2s ease-in-out infinite; }
+.osd time { font-family: var(--num); font-weight: 500; letter-spacing: .02em; }
+@keyframes blink { 50% { opacity: .15; } }
+.who { position: absolute; right: 16px; top: 16px; font-size: 22px; color: #fff; background: rgba(17,17,17,.66); padding: 6px 15px 6px 13px;
+  border-radius: 9px; border-left: 7px solid var(--whoc, var(--blue)); transition: border-color .6s, opacity .5s; }
+.who:empty { opacity: 0; }
+.map .legend { position: absolute; right: 18px; bottom: 14px; display: flex; gap: 18px; font-size: 19px; color: var(--ink-2); }
+.map .legend i { display: inline-block; width: 13px; height: 13px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
+.map .legend .ring { border-radius: 50%; border: 3px solid var(--orange); }
+
+/* 測定の工程（小さいときは 7 段の並び、測定中は大きくなって「測定する」の細かい段取りが開く） */
+.proc { background: #fff; padding: 22px 30px; --fs: 22px; --row: 34px; transition-property: left, top, width, height; }
+.proc.big { --fs: 30px; --row: 58px; }
+.proc .phead { display: flex; justify-content: space-between; align-items: baseline; }
+.proc .phead .k { font-size: 22px; font-weight: 700; color: var(--ink-2); }
+.proc .count { font-size: 22px; color: var(--ink-2); }
+.proc .count b { font-family: var(--num); font-weight: 600; font-size: 34px; color: var(--ink); margin: 0 4px; }
+.proc ol { list-style: none; margin: 10px 0 0; padding: 0; }
+.proc li { position: relative; padding-left: 40px; min-height: var(--row); font-size: var(--fs); line-height: var(--row); color: var(--ink-3);
+  transition: font-size .9s var(--ease), min-height .9s var(--ease), line-height .9s var(--ease), color .5s; white-space: nowrap; }
+.proc li::before { content: ""; position: absolute; left: 9px; top: calc(var(--row) / 2); bottom: calc(var(--row) / -2); width: 4px; background: var(--blue-p); transition: top .9s var(--ease), bottom .9s var(--ease); }
+.proc li:last-child::before { display: none; }
+.proc li i { position: absolute; left: 0; top: calc(var(--row) / 2 - 11px); width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 3px solid var(--blue-l); z-index: 1; transition: all .5s, top .9s var(--ease); }
+.proc li.done { color: var(--ink-2); }
+.proc li.done::before { background: var(--blue); }
+.proc li.done i { background: var(--blue); border-color: var(--blue); }
+.proc li.on { color: var(--ink); font-weight: 700; }
+.proc li.on i { background: var(--orange); border-color: var(--orange); }
+.proc li.on i::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--orange); animation: ring 1.6s ease-out infinite; }
+.proc .subs { display: flex; gap: 10px; max-height: 0; overflow: hidden; opacity: 0; transition: max-height .9s var(--ease), opacity .6s, margin .9s var(--ease); line-height: 1.2; font-weight: 400; }
+.proc.big .subs { max-height: 70px; opacity: 1; margin: 6px 0 14px; }
+.proc .subs span { font-size: 24px; padding: 7px 16px; border-radius: 999px; border: 2px solid var(--blue-l); color: var(--ink-3); transition: all .4s; }
+.proc .subs span.done { border-color: var(--blue); background: var(--blue-p); color: var(--ink); }
+.proc .subs span.on { border-color: var(--orange); background: var(--orange); color: var(--ink); font-weight: 700; }
+
+/* ── 引き出しの札（いま動いている部分の数値。機体の列の外側） ── */
+.tag { position: absolute; left: 0; top: 0; z-index: 3; min-width: 280px; padding: 16px 24px 18px; border-radius: 18px;
+  background: rgba(255,255,255,.94); border: 1px solid var(--rule); box-shadow: 0 16px 36px -20px rgba(17,17,17,.35); will-change: transform; transition: opacity .3s; }
+.tag .part { margin-bottom: 8px; line-height: 1.3; display: flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 700; color: var(--ink-2); }
+.tag .part::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--orange); }
+.tag .body { transition: opacity .35s; }
+.tag.swap .body { opacity: 0; }
+.tag .row { display: flex; gap: 34px; }
+.tag .k { font-size: 21px; color: var(--ink-2); }
+.tag .v { font-family: var(--num); font-weight: 600; font-size: 58px; line-height: 1.1; display: flex; align-items: baseline; white-space: nowrap; }
+.tag .v b { font-family: var(--font); font-size: 58px; }
+.tag .v small { font-family: var(--num); font-size: 24px; color: var(--ink-2); margin-left: 6px; font-weight: 500; }
+.tag .v small.deg { font-size: 1em; margin-left: 2px; color: var(--ink); }
+.tag .note { font-size: 22px; font-weight: 700; color: var(--blue); margin-top: 4px; min-height: 1.3em; }
+.tag .meter { height: 10px; border-radius: 5px; background: var(--blue-p); margin-top: 12px; overflow: hidden; }
+.tag .meter i { display: block; height: 100%; width: 0; background: var(--blue); border-radius: 5px; }
+
+/* ── 案内のキャラクター（機体の列の、カード側の足元。似た姿勢の 2 枚を 1 秒に 1 周入れ替えて動いて見せる） ── */
+.chara { pointer-events: none; }
+.chara img { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; transition: transform .6s var(--ease) .5s; }
+.chara.mirror img { transform: scaleX(-1); }
+.chara img { animation: charaFlip 1s steps(1, end) infinite; }
+.chara img.b { animation-delay: -.5s; }   /* 2 枚を半周ずらし、いつもどちらか 1 枚だけを出す */
+@keyframes charaFlip { 0% { visibility: visible; } 50% { visibility: hidden; } }
+/* 自律で走っている間は手を差し出す 2 枚、人が画面で操作している間はタブレットを抱える 2 枚。替わるときは沈んで入れ替わる */
+.chara .set-auto, .chara .set-hand { opacity: 0; translate: 0 60px; transition: transform .6s var(--ease) .5s, opacity .35s, translate .5s var(--ease); }
+.chara.auto .set-auto, .chara:not(.auto) .set-hand { opacity: 1; translate: 0 0; transition: transform .6s var(--ease) .5s, opacity .35s .3s, translate .5s var(--ease) .3s; }
+
+/* ── 字幕（カードの列の下） ── */
+.caption { height: 45px; display: flex; align-items: center; gap: 22px; font-size: 30px; overflow: hidden; }
+.caption time { font-family: var(--num); font-weight: 500; color: var(--ink-3); font-size: 24px; font-variant-numeric: tabular-nums; }
+.caption .t { animation: capIn .6s var(--ease) both; white-space: nowrap; }
+@keyframes capIn { from { transform: translateX(60px); opacity: 0; clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* 転がる数字（第 1 案と同じ） */
+.odo { display: inline-flex; height: 1.1em; overflow: hidden; font-variant-numeric: tabular-nums; }
+.odo .d { display: inline-block; width: .6em; text-align: center; overflow: hidden; transition: width .3s var(--ease), opacity .3s; }
+.odo .d > span { display: flex; flex-direction: column; transition: transform .22s cubic-bezier(.2, .7, .2, 1); }
+.odo .d > span > i { font-style: normal; height: 1.1em; line-height: 1.1em; }
+.odo .sym { display: inline-block; width: .32em; text-align: center; overflow: hidden; }
+.odo .sign { width: .55em; transition: width .3s var(--ease); }
+.odo .d.off { width: 0; opacity: 0; }
+.odo .sign:empty { width: 0; }
+
+/* ── 非常停止（どこにいても最優先） ── */
+.estop { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; z-index: 5; }
+.estop::before { content: ""; position: absolute; inset: 0; border: 16px solid var(--red); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+#stage.stopped .estop { opacity: 1; }
+#stage.stopped .title { color: var(--red); }
+
+/* ── モックアップだけの操作（本番には無い） ── */
+.mock { position: fixed; right: 12px; bottom: 12px; z-index: 30; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100vw - 24px);
+  background: rgba(17,17,17,.9); border-radius: 10px; padding: 8px 10px; font: 13px var(--font); color: #d6d6d6; opacity: .3; transition: opacity .3s; }
+.mock:hover, .mock:focus-within { opacity: 1; }
+.mock .lbl { font-weight: 700; color: #fff; padding: 4px 6px; }
+.mock button { display: none; font: inherit; color: #f4f4f4; background: #2b2b2b; border: 1px solid #444; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.mock:hover button, .mock:focus-within button { display: inline-block; }
+.mock button[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --move: .4s; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/* dg の追加（見た目はモックアップのまま）: 映像は MJPEG の img、その上に照準を重ねる。無いときは待ちの言葉 */
+.feed img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.wait { position: absolute; inset: 0; display: grid; place-items: center; font-size: 26px; color: var(--ink-3); }
+.feed .wait { color: rgba(255,255,255,.6); }
+[hidden] { display: none !important; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/static/vendor/three/three.module.js",
+  "three/addons/": "/static/vendor/three/addons/"
+} }
+</script>
 </head>
 <body>
-<div class="stage">
-  <section class="scene scene-offline" id="scene">
-    <div class="scene-bar"></div>
-    <div class="scene-text">
-      <div class="scene-title" id="title">準備中</div>
-      <div class="scene-detail" id="detail">表示の準備をしています。</div>
-    </div>
-    <div class="progress" id="progress"></div>
-  </section>
+<div id="fit">
+<div id="stage">
+  <canvas id="bg"></canvas>
+  <canvas id="gl"></canvas>
+  <div id="loading">機体の模型を読み込んでいます…</div>
+  <svg id="overlay" viewBox="0 0 1920 1080" aria-hidden="true">
+    <line id="lead" stroke="#FF823F" stroke-width="3" stroke-linecap="round"/>
+    <circle id="ringA" fill="none" stroke="#FF823F" stroke-width="3"/>
+    <circle id="ringB" fill="none" stroke="#FF823F" stroke-width="3"/>
+    <circle id="dot" r="8" fill="#FF823F" stroke="#fff" stroke-width="3"/>
+  </svg>
 
-  <section class="map">
+  <header class="mv head" id="head">
+    <p class="lead"><i></i>いま</p>
+    <div class="title" id="title"></div>
+    <div class="detail" id="detail"></div>
+  </header>
+  <time class="mv clock" id="clock">--:--:--</time>
+
+  <div class="mv card map" id="mapCard">
     <canvas id="map"></canvas>
-    <div class="waiting-overlay" id="map-wait">地図を待っています</div>
-    <div class="legend">
-      <span><i style="background:var(--robot)"></i>ロボット</span>
-      <span><i style="background:var(--active)"></i>作業中</span>
-      <span><i style="background:var(--done)"></i>測定済み</span>
-      <span><i style="background:var(--muted)"></i>測れなかった</span>
-    </div>
-  </section>
+    <div class="wait" id="mapWait">地図を待っています</div>
+    <div class="name">会場の地図</div>
+    <div class="legend"><span><i id="legMe" style="background:var(--blue)"></i>ロボット</span><span id="legDest"><i class="ring"></i>目的地</span><span><i style="background:var(--blue-p);border:2px solid var(--blue-l)"></i>配電盤</span></div>
+  </div>
+  <div class="mv card feed" id="feedCard">
+    <img id="feedImg" alt="" hidden>
+    <canvas id="feed"></canvas>
+    <div class="wait" id="feedWait">映像を待っています</div>
+    <div class="osd"><span class="rec">LIVE</span><span><time id="feedTime">00:00:00</time></span></div>
+    <div class="who" id="who"></div>
+    <div class="name">ロボットのカメラ</div>
+  </div>
+  <div class="mv card proc" id="procCard">
+    <div class="phead"><span class="k">測定の工程</span><span class="count">測定済み<b id="nDone">0</b>面</span></div>
+    <ol id="steps"></ol>
+  </div>
 
-  <aside class="side">
-    <div class="camera" id="camera" hidden>
-      <img id="camera-img" alt="">
-      <span class="tag">カメラ</span>
-    </div>
-    <div class="box lift">
-      <h2>昇降機の高さ</h2>
-      <div class="lift-body">
-        <div class="lift-track"><div class="lift-fill" id="lift-fill" style="height:0"></div></div>
-        <div style="display:flex;flex-direction:column;justify-content:flex-end">
-          <div class="lift-dir" id="lift-dir"></div>
-          <div class="lift-num" id="lift-num">—<small>mm</small></div>
-        </div>
-      </div>
-    </div>
-  </aside>
+  <div class="mv chara auto" id="chara" aria-hidden="true">
+    <img class="set-hand" src="/static/chara/a.webp" alt=""><img class="set-hand b" src="/static/chara/b.webp" alt="">
+    <img class="set-auto" src="/static/chara/c.webp" alt=""><img class="set-auto b" src="/static/chara/d.webp" alt="">
+  </div>
+  <footer class="mv caption" id="cap"><time id="capTime"></time><span class="t" id="capText"></span></footer>
 
-  <section class="caption" id="caption"><time></time><span class="text waiting">字幕はここに出ます</span></section>
+  <div class="tag" id="tag"><div class="part" id="tagPart"></div><div class="body" id="tagBody"></div></div>
+  <div class="estop"></div>
 </div>
-<div class="corner sources" id="sources"></div>
+</div>
 
+<script src="/static/stage2-robot.js"></script>
 <script src="/static/dg.js"></script>
-<script>
-  const LIFT_SCALE_MM = 1900; // 昇降の全行程 1.8 m（ss の記録）に余白
-  const $ = (id) => document.getElementById(id);
-  const mapView = new DG.MapView($("map"));
-  let cameraOn = false;
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-  function render(s) {
-    $("scene").className = "scene scene-" + s.scene.key + (["estop", "halted"].includes(s.scene.key) ? " blink" : "");
-    $("title").textContent = s.scene.title;
-    $("detail").textContent = s.scene.detail;
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const rad = (d) => d * Math.PI / 180;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const C = { blue: "#0785D5", blueL: "#91BDE8", blueP: "#D9EAF5", orange: "#FF823F", ink: "#111111", red: "#D7261E" };
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 
-    const st = Object.values(DG.panelStatus(s));
-    const done = st.filter((p) => p.status === "done").length;
-    $("progress").innerHTML = st.length ? `測定済み <b>${done}</b> / ${st.length} 面` : "";
+/* ───────── 舞台を窓に合わせる ───────── */
+function fit() { $("stage").style.transform = `scale(${Math.min(innerWidth / 1920, innerHeight / 1080)})`; }
+addEventListener("resize", fit); fit();
 
-    mapView.update(s);
-    $("map-wait").hidden = !!(s.map || s.pose);
+/* ───────── いまの様子（/ws の値で書き換える。apply()） ───────── */
+// 機体の可動部（模型の値。Blender の「操作」と同じ意味・同じ範囲）
+const J = { mid: 0, up: 0, arm: 10.71771, tip: 0, yaw: 0, pitch: 0 };       // 中段 mm・上段 mm・腕 °・先端 mm・カメラ左右 °（左が＋）・上下 °（上が＋）
+const JT = { ...J };
+const RATE = { mid: 600, up: 300, arm: 40, tip: 70, yaw: 90, pitch: 60 };   // 1 秒あたり（受けた値へ寄せる速さ。実機の動きに遅れないよう、モックアップより速い）
+// mode: 区切り（drive 走行／camera 昇降・カメラ／measure 測定）。side: 機体を映す列（L / R）。区切りが替わるたびに入れ替わる
+const S = { manual: false, estop: false, mode: "drive", side: "L", focus: "drive", owner: "", step: 0, sub: -1, dest: "", searching: false, calc: 0, done: new Set() };
+const ARM0 = 10.71771;
+const lift = () => J.mid + J.up;
 
-    const wantCamera = s.camera && s.camera.configured;
-    if (wantCamera !== cameraOn) {
-      cameraOn = wantCamera;
-      $("camera").hidden = !cameraOn;
-      $("camera-img").src = cameraOn ? "/camera.mjpg" : "";
-    }
+/* ───────── 3D（機体の状態だけ。盤や会場は描かない） ───────── */
+const renderer = new THREE.WebGLRenderer({ canvas: $("gl"), antialias: true, alpha: true });   // 後ろの柄が透けて見えるように
+renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+renderer.setSize(1920, 1080, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+renderer.setClearColor(0xffffff, 0);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+scene.environmentIntensity = .9;
+const cam = new THREE.PerspectiveCamera(30, 1920 / 1080, .05, 80);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9eaf5, .9));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02;
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: .5, far: 20 });
+sun.position.set(3, 7, 4); scene.add(sun, sun.target);
+{
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: .14 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.62, .66, 72), new THREE.MeshBasicMaterial({ color: 0x0785d5, transparent: true, opacity: .5 }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = .003; scene.add(ring);
+}
+/* 床の格子（1 m）。機体は真ん中に据えたまま、走ると格子が後ろへ流れ、曲がると回る。遠くは薄れて消える */
+const gridGeo = new THREE.BufferGeometry();
+const grid = new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+grid.position.y = .002; scene.add(grid);
+const GRID_R = 7.5;
+function updateGrid() {
+  const phi = R.yaw - Math.PI / 2, c = Math.cos(-phi), s = Math.sin(-phi);
+  const pos = [], col = [];
+  const put = (mx, my) => {   // 地図の点 → 機体から見た位置
+    const wx = mx - R.x, wz = -(my - R.y);
+    const x = wx * c + wz * s, z = -wx * s + wz * c, d = Math.hypot(x, z);
+    pos.push(x, 0, z); const a = Math.max(0, 1 - d / GRID_R); col.push(.57, .74, .91, a * a * .9);
+  };
+  const x0 = Math.floor(R.x - GRID_R), x1 = Math.ceil(R.x + GRID_R), y0 = Math.floor(R.y - GRID_R), y1 = Math.ceil(R.y + GRID_R), st = .5;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y < y1; y += st) { put(x, y); put(x, y + st); }
+  for (let y = y0; y <= y1; y++) for (let x = x0; x < x1; x += st) { put(x, y); put(x + st, y); }
+  gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  gridGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 4));
+}
 
-    const lift = s.sources.lift.ok ? s.lift : null;
-    if (lift && lift.height_mm != null) {
-      $("lift-num").innerHTML = `${Math.round(lift.height_mm).toLocaleString()}<small>mm</small>`;
-      $("lift-fill").style.height = Math.min(100, (100 * lift.height_mm) / LIFT_SCALE_MM) + "%";
-      $("lift-dir").textContent = lift.dir === "up" ? "▲ 上昇中" : lift.dir === "down" ? "▼ 下降中" : "";
-    } else {
-      $("lift-num").innerHTML = '<span class="waiting" style="font-size:.5em">接続待ち</span>';
-      $("lift-fill").style.height = "0";
-      $("lift-dir").textContent = "";
-    }
-    DG.renderSources($("sources"), s);
+/* ───────── 背景の柄（白い地に、ゆっくりうねるライトブルーの等高線・流れる点の格子・場面の色の淡い光） ───────── */
+const bg = $("bg"), bgc = bg.getContext("2d");
+bg.width = 1920; bg.height = 1080;
+const CELL = 30, GW = 1920 / CELL + 1, GH = 1080 / CELL + 1, LEVELS = [-1.8, -1.2, -.6, 0, .6, 1.2, 1.8];
+const fieldVals = new Float32Array(GW * GH);
+function field(x, y, t) {
+  return Math.sin(x * .0042 + t * .00011) + Math.sin(y * .0055 - t * .00009) + Math.sin((x + y) * .0029 + t * .00007)
+    + .7 * Math.sin(Math.hypot(x - 1300, y - 300) * .0065 - t * .00035);
+}
+function drawBg(t) {
+  bgc.fillStyle = "#ffffff"; bgc.fillRect(0, 0, 1920, 1080);
+  // 場面の色の淡い光（ゆっくり漂う）
+  const glow = S.estop ? C.red : C.blue;
+  for (const [gx, gy, r, a] of [[1500 + Math.sin(t / 9000) * 260, 180 + Math.cos(t / 11000) * 110, 1000, .08], [380 + Math.cos(t / 13000) * 220, 900 + Math.sin(t / 10000) * 90, 800, .06]]) {
+    const g = bgc.createRadialGradient(gx, gy, 0, gx, gy, r); g.addColorStop(0, rgba(glow, a)); g.addColorStop(1, rgba(glow, 0));
+    bgc.fillStyle = g; bgc.fillRect(0, 0, 1920, 1080);
   }
-
-  function caption(ev) {
-    const root = $("caption");
-    root.replaceChildren(DG.el("time", null, DG.clock(ev.time)), DG.el("span", "text", ev.text));
-  }
-
-  DG.connect({
-    onSnapshot: render,
-    onEvent: caption,
-    onHistory: (evs) => evs.length && caption(evs[evs.length - 1]),
+  // 等高線（値の場を升目で区切り、各升目で線を引く）
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) fieldVals[j * GW + i] = field(i * CELL, j * CELL, t);
+  bgc.lineWidth = 1.6;
+  LEVELS.forEach((lv, li) => {
+    bgc.strokeStyle = rgba(C.blueL, li === 3 ? .5 : .32); bgc.beginPath();
+    for (let j = 0; j < GH - 1; j++) for (let i = 0; i < GW - 1; i++) {
+      const a = fieldVals[j * GW + i], b = fieldVals[j * GW + i + 1], c = fieldVals[(j + 1) * GW + i + 1], d = fieldVals[(j + 1) * GW + i];
+      const x = i * CELL, y = j * CELL, pts = [];
+      if ((a < lv) !== (b < lv)) pts.push([x + CELL * (lv - a) / (b - a), y]);
+      if ((b < lv) !== (c < lv)) pts.push([x + CELL, y + CELL * (lv - b) / (c - b)]);
+      if ((d < lv) !== (c < lv)) pts.push([x + CELL * (lv - d) / (c - d), y + CELL]);
+      if ((a < lv) !== (d < lv)) pts.push([x, y + CELL * (lv - a) / (d - a)]);
+      for (let k = 0; k + 1 < pts.length; k += 2) { bgc.moveTo(...pts[k]); bgc.lineTo(...pts[k + 1]); }
+    }
+    bgc.stroke();
   });
+  // 流れる点の格子
+  bgc.fillStyle = rgba(C.blueL, .45);
+  const off = (t / 120) % 40;
+  for (let x = -40 + off; x < 1920; x += 40) for (let y = -40 + off * .5; y < 1080; y += 40) bgc.fillRect(x, y, 2, 2);
+}
+
+/* ───────── 機体（測定期統合設計.blend から。可動部は Blender のドライバと同じ式で動かす） ───────── */
+const robot = new THREE.Group(); scene.add(robot);
+const N = {};
+let model = null, ready = false;
+let REACH = 1.76, TIP_Y0 = 2.6;
+const armRope = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x3a3a3a }));
+const coneGeo = new THREE.ConeGeometry(.5, 1.3, 4, 1, true); coneGeo.translate(0, -.65, 0); coneGeo.rotateX(Math.PI / 2); coneGeo.rotateZ(Math.PI / 4);   // 頂点をカメラに、底を機体の前（−Z）へ
+const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0x0785d5, transparent: true, opacity: .12, side: THREE.DoubleSide, depthWrite: false }));
+const coneEdge = new THREE.LineSegments(new THREE.EdgesGeometry(coneGeo), new THREE.LineBasicMaterial({ color: 0x0785d5, transparent: true, opacity: .5 }));
+cone.add(coneEdge);
+
+function b64ToBuf(b64) { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; }
+async function loadRobot() {
+  if (!window.ROBOT_GLB_B64) throw new Error("stage2-robot.js がありません");
+  const draco = new DRACOLoader().setDecoderPath("/static/vendor/draco/");
+  const loader = new GLTFLoader().setDRACOLoader(draco);
+  const gltf = await new Promise((ok, ng) => loader.parse(b64ToBuf(window.ROBOT_GLB_B64), "", ok, ng));
+  model = gltf.scene;
+  model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const want = { lift: "昇降", mid: "昇降_中段", pan: "カメラ旋回", tilt: "カメラ俯仰", pivot: "腕の支点", tip: "先端の可動部",
+    armDrum: "腕のドラム", drum: "巻取りドラム", pinion: "エンコーダのピニオン", pulley: "上の滑車", knot: "ロープの留め具" };
+  for (const [k, name] of Object.entries(want)) {
+    let f = null; model.traverse((o) => { if (!f && o.name === name) f = o; });
+    N[k] = f; if (f) { f.userData.p0 = f.position.clone(); f.userData.q0 = f.quaternion.clone(); }
+  }
+  robot.add(model);
+  N.tilt && N.tilt.add(cone);
+  scene.add(armRope);
+  applyJoints(); model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model); model.position.y = -box.min.y;
+  const keep = { ...J }; Object.assign(J, { mid: 0, up: 0, arm: 90, tip: 0 }); applyJoints(); robot.updateMatrixWorld(true);
+  const tb = new THREE.Box3().setFromObject(N.tip), tc = tb.getCenter(new THREE.Vector3());
+  REACH = Math.hypot(tc.x, tc.z); TIP_Y0 = tb.min.y;
+  Object.assign(J, keep); applyJoints();
+  ready = true; $("loading").style.opacity = 0;
+}
+const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0), qa = new THREE.Quaternion();
+function applyJoints() {
+  const h = J.up, m = J.mid, mm = (h + m) * .001;
+  if (N.mid) N.mid.position.y = N.mid.userData.p0.y + m * .001;
+  if (N.lift) N.lift.position.y = N.lift.userData.p0.y + mm;
+  if (N.pan) N.pan.quaternion.copy(qa.setFromAxisAngle(AY, rad(J.yaw))).multiply(N.pan.userData.q0);
+  if (N.tilt) N.tilt.quaternion.copy(N.tilt.userData.q0).multiply(qa.setFromAxisAngle(AX, rad(J.pitch)));
+  if (N.pivot) N.pivot.quaternion.copy(N.pivot.userData.q0).multiply(qa.setFromAxisAngle(AX, rad(J.arm - ARM0)));
+  if (N.armDrum) N.armDrum.quaternion.copy(N.armDrum.userData.q0).multiply(qa.setFromAxisAngle(AX, -(J.arm - ARM0) * .148264));
+  if (N.drum) N.drum.quaternion.copy(N.drum.userData.q0).multiply(qa.setFromAxisAngle(AX, mm * 2 / .03));
+  if (N.pinion) N.pinion.quaternion.copy(N.pinion.userData.q0).multiply(qa.setFromAxisAngle(AX, -mm * 2 / .03 * 4.4018));
+  if (N.tip) N.tip.position.copy(N.tip.userData.p0).add(new THREE.Vector3(-.00023, -.18597, .982555).multiplyScalar(J.tip * .001));
+}
+const tmpBox = new THREE.Box3();
+const centerOf = (o, out = new THREE.Vector3()) => tmpBox.setFromObject(o).getCenter(out);
+const wp = (o) => o.getWorldPosition(new THREE.Vector3());
+function updateRope() {
+  if (!N.pulley || !N.knot) return;
+  armRope.geometry.setFromPoints([centerOf(N.pulley), centerOf(N.knot)]); armRope.geometry.computeBoundingSphere();
+}
+
+/* ───────── 走る（th の位置と経路。3D の機体は動かず、床の格子と地図が動く） ───────── */
+// 受けた位置へなめらかに寄せる（dg の送りは数 Hz）。位置が無ければ動かさない
+const R = { x: 0, y: 0, yaw: Math.PI / 2, tx: 0, ty: 0, tyaw: Math.PI / 2, has: false, trail: [] };
+const D = { snap: null, route: [], goal: null, total: 0, goalKey: "", panels: [], home: null, done: new Set(),
+  mapMeta: null, mapVer: null, mapImg: null, liftMm: null, liftDir: null, liftOk: false, camOk: false, yawKnown: false, proc: null };
+function stepRobot(dt) {
+  if (!R.has) return;
+  const k = Math.min(1, dt * 6);
+  R.x += (R.tx - R.x) * k; R.y += (R.ty - R.y) * k;
+  let dy = R.tyaw - R.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+  R.yaw += dy * k;
+}
+function remaining() { return D.goal && D.goal.remaining_m != null ? D.goal.remaining_m : 0; }
+
+/* ───────── 割り付け（左右の列。区切りが替わるたびに入れ替わる） ───────── */
+const CHARA_X = { L: 80, R: 1920 - 80 - 200 };   // 案内のキャラクターの左端（機体の側の画面の端）
+const COL = { L: { model: [110, 1010], info: [1070, 1810] }, R: { model: [910, 1810], info: [110, 850] } };
+const MAIN = { drive: "map", camera: "feed", measure: "proc" };
+function layout(mode, side) {
+  const c = COL[side], [ix0, ix1] = c.info, iw = ix1 - ix0, outR = side === "L";   // カードの列の外側（右か左）
+  const off = outR ? 1990 : -iw - 70;
+  const r = {
+    head: { x: c.model[0], y: 48, w: 900 },
+    clock: { x: outR ? ix1 - 200 : ix0, y: 74, w: 200, align: outR ? "right" : "left" },
+    cap: { x: ix0, y: 980, w: iw },
+    chara: { x: side === "L" ? CHARA_X.L : CHARA_X.R, y: 1080 - 433 + 6, w: 200, h: 433 },   // 機体の側の画面の端（絵の下端は舞台の下端で切る）
+  };
+  const slotA = { x: ix0, y: 136, w: iw, h: 470 }, slotB = { x: ix0, y: 628, w: iw, h: 334 };
+  if (mode === "drive") { r.map = slotA; r.proc = slotB; r.feed = { ...slotA, x: off, hidden: true }; }
+  if (mode === "camera") { r.feed = slotA; r.proc = slotB; r.map = { ...slotA, x: off, hidden: true }; }
+  if (mode === "measure") { r.proc = { ...slotA, h: 580 }; r.feed = { ...slotB, y: 738, h: 222 }; r.map = { ...slotA, x: off, hidden: true }; }
+  return r;
+}
+const EL = { head: $("head"), clock: $("clock"), map: $("mapCard"), feed: $("feedCard"), proc: $("procCard"), cap: $("cap"), chara: $("chara") };
+// 置いていく順（少しずつずらす）。いまの場面 → 時計 → 主のカード → 工程 → 映像 → 字幕
+const ORDER = ["head", "clock", "map", "feed", "proc", "cap", "chara"];
+const place = (el, t) => {
+  el.style.left = t.x + "px"; el.style.top = t.y + "px"; el.style.width = t.w + "px";
+  if (t.h != null) el.style.height = t.h + "px";
+  if (t.align) el.style.textAlign = t.align;
+};
+function applyLayout(animate, prevSide = S.side) {
+  const r = layout(S.mode, S.side), outR = S.side === "L", prevOff = (w) => prevSide === "L" ? 1990 : -w - 70;
+  $("procCard").classList.toggle("big", S.mode === "measure");
+  $("chara").classList.toggle("mirror", S.side === "L");   // 機体の方を向く（絵はもとは左向き）
+  const mainKey = MAIN[S.mode];
+  const order = [...ORDER].sort((a, b) => (a === mainKey ? -1 : 0) - (b === mainKey ? -1 : 0) || ORDER.indexOf(a) - ORDER.indexOf(b));
+  let i = 0;
+  for (const k of order) {
+    const el = EL[k], t = r[k], wasHidden = el.dataset.hidden === "1";
+    if (!animate) { el.style.transition = "none"; place(el, t); el.dataset.hidden = t.hidden ? "1" : "0"; continue; }
+    if (t.hidden && !wasHidden) t.x = prevOff(t.w);   // はけるカードは、元の列の外側へ
+    const delay = (t.hidden ? 0 : i++ * 110) + "ms";
+    if (!t.hidden && wasHidden) {   // 入ってくるカードは、新しい列の外側から
+      el.style.transition = "none"; place(el, { ...t, x: outR ? 1990 : -t.w - 70 }); void el.offsetWidth;
+    }
+    el.style.transition = ["left", "top", "width", "height"].map((p) => `${p} var(--move) var(--ease) ${delay}`).join(",");
+    place(el, t); el.dataset.hidden = t.hidden ? "1" : "0";
+    if (!reduce && !t.hidden) {   // 持ち上げて、置く
+      const isCard = el.classList.contains("card"), tilt = (outR ? 1 : -1) * (isCard ? 2.2 : .6), bs = getComputedStyle(el).boxShadow;
+      el.animate(isCard ? [
+        { scale: 1, rotate: "0deg", boxShadow: bs },
+        { scale: 1.045, rotate: `${tilt}deg`, boxShadow: "0 40px 60px -30px rgba(17,17,17,.35)", offset: .4 },
+        { scale: .985, rotate: "0deg", boxShadow: "0 6px 12px -10px rgba(17,17,17,.3)", offset: .86 },
+        { scale: 1, rotate: "0deg", boxShadow: bs },
+      ] : [
+        { scale: 1, rotate: "0deg" }, { scale: 1.04, rotate: `${tilt}deg`, offset: .4 }, { scale: .99, rotate: "0deg", offset: .86 }, { scale: 1, rotate: "0deg" },
+      ], { duration: 1250, delay: parseFloat(delay), easing: "ease-in-out" });
+    }
+  }
+}
+/* 案内のキャラクター: 手を差し出す絵は自律で走る・測るとき、タブレットの絵は人が操作するときとカメラ・昇降機の区切り */
+function charaSet() { $("chara").classList.toggle("auto", !S.manual && S.mode !== "camera"); }
+function setMode(mode) {
+  if (mode === S.mode) return;
+  const prev = S.side;
+  S.mode = mode; charaSet(); S.side = S.side === "L" ? "R" : "L";
+  applyLayout(true, prev); camState.k = 0; camState.from = snapshot(); camState.sideMove = true; camState.spin = S.side === "R" ? 1 : -1; camState.spinOn = true;
+}
+
+/* ───────── カメラの寄り先（いま動いている部分へ。機体を映す列の中に） ───────── */
+function shotSx(k = 90) {
+  const c = COL[S.side].model, mid = (c[0] + c[1]) / 2;
+  return mid + (S.side === "L" ? k : -k);   // 札を置く外側を空ける
+}
+function shot(name, t) {
+  const sway = reduce ? 0 : Math.sin(t / 7000);
+  const head = N.tilt ? wp(N.tilt) : new THREE.Vector3(0, 2.5, 0);
+  const sx = shotSx(), sy = 640;
+  if (name === "drive") return { target: new THREE.Vector3(0, 1.45, 0), az: 35 + sway * 14, el: 14, dist: 7.0, fov: 30, sx, sy: 630 };
+  if (name === "lift") { const top = head.y + .35; return { target: new THREE.Vector3(0, top * .5, 0), az: 62 + sway * 10, el: 6, dist: top * 2.65, fov: 30, sx, sy: 640 }; }
+  if (name === "camera") return { target: head, az: 28 + sway * 10 + J.yaw * .35, el: 14, dist: 1.85, fov: 30, sx, sy: 470 };
+  return { target: new THREE.Vector3(0, head.y - .55, -REACH * .45), az: (S.side === "L" ? 90 : -90) + sway * 6,   // 腕がカードの列の側へ伸びて見えるように
+    el: 12, dist: 6.4, fov: 30, sx: shotSx(50), sy: 590 };   // 腕と測定器。柱が端のキャラクターに重ならないよう、少し引いて内側へ寄せる
+}
+function poseOf(s) {
+  const yaw = rad(s.az), el = rad(s.el);
+  const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
+  return { target: s.target.clone(), dir, dist: s.dist, fov: s.fov, sx: s.sx, sy: s.sy };
+}
+const camState = { from: null, to: "drive", k: 1, dur: 1700 };
+let currentPose = null;
+const snapshot = () => currentPose ? { ...currentPose, target: currentPose.target.clone(), dir: currentPose.dir.clone() } : null;
+function focusTo(name) {
+  if (camState.to === name) return;
+  camState.from = snapshot(); camState.to = name; camState.k = 0; camState.dur = reduce ? 500 : camState.sideMove ? 2300 : 1700;   // 左右が替わるときは 1 回転する分だけ長く
+  swapTag();
+}
+const ease = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const UP = new THREE.Vector3(0, 1, 0);
+function updateCamera(t, dtMs) {
+  const to = poseOf(shot(camState.to, t));
+  let p = to;
+  if (camState.from && camState.k < 1) {
+    camState.k = Math.min(1, camState.k + dtMs / camState.dur);
+    if (camState.k >= 1) camState.spinOn = false;
+    const e = ease(camState.k), f = camState.from;
+    // 注目点はまっすぐ、向きは機体の周りを回り込む。途中で奥へ引き、機体は反対の列へ滑っていく
+    const dir = f.dir.clone().lerp(to.dir, e).normalize();
+    if (camState.spinOn && !reduce) dir.applyAxisAngle(UP, camState.spin * Math.PI * 2 * e);   // 左右が替わるときは、機体の周りをもう 1 回転する
+    const pull = reduce ? 1 : 1 + .4 * Math.sin(Math.PI * e);
+    p = { target: f.target.clone().lerp(to.target, e), dir, dist: lerp(f.dist, to.dist, e) * pull, fov: lerp(f.fov, to.fov, e), sx: lerp(f.sx, to.sx, e), sy: lerp(f.sy, to.sy, e) };
+  }
+  currentPose = p;
+  cam.fov = p.fov; cam.position.copy(p.target).addScaledVector(p.dir, p.dist); cam.lookAt(p.target);
+  cam.setViewOffset(1920, 1080, 960 - p.sx, 540 - p.sy, 1920, 1080);
+  cam.updateProjectionMatrix();
+}
+
+/* ───────── 引き出しの札（機体の列の外側に） ───────── */
+const tag = $("tag");
+const PARTS = { drive: "台車", lift: "昇降機", camera: "カメラ", arm: "腕と測定器" };
+function anchorOf(name) {
+  if (!ready) return null;
+  if (name === "drive") return new THREE.Vector3(0, .35, 0);
+  if (name === "lift") { const h = wp(N.tilt); return new THREE.Vector3(0, lerp(1.2, h.y - .25, .6), 0).add(wp(N.lift).setY(0)); }
+  if (name === "camera") return wp(N.tilt);
+  const b = tmpBox.setFromObject(N.tip); return new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2);
+}
+const TAG_DY = { drive: -60, lift: 0, camera: 60, arm: 120 };
+let tagPos = null, tagBuilt = "", odoA = null, odoB = null;
+function swapTag() { tag.classList.add("swap"); setTimeout(() => { buildTag(camState.to); tag.classList.remove("swap"); }, 350); }
+function buildTag(name) {
+  tagBuilt = name; $("tagPart").textContent = PARTS[name];
+  const b = $("tagBody");
+  if (name === "drive" && S.manual) {
+    b.innerHTML = `<div class="row"><div><div class="k">走り方</div><div class="v"><b>手動操作</b></div></div></div>`;
+    odoA = null; odoB = null;
+  } else if (name === "drive") {
+    b.innerHTML = `<div class="row"><div><div class="k">目的地</div><div class="v"><b id="tDest"></b></div></div>
+      <div><div class="k">残り</div><div class="v"><span class="odo" id="tA"></span><small>m</small></div></div></div><div class="meter"><i id="tBar"></i></div>`;
+    odoA = makeOdo($("tA"), 4, { dot: 2 }); odoB = null;
+  } else if (name === "lift") {
+    b.innerHTML = `<div class="k">昇降機の高さ</div><div class="v"><span class="odo" id="tA"></span><small>mm</small></div><div class="note" id="tNote"></div>`;
+    odoA = makeOdo($("tA"), 4); odoB = null;
+  } else if (name === "camera") {
+    b.innerHTML = `<div class="row"><div><div class="k">左右の向き</div><div class="v"><span class="odo" id="tA"></span><small class="deg">°</small></div></div>
+      <div><div class="k">上下の向き</div><div class="v"><span class="odo" id="tB"></span><small class="deg">°</small></div></div></div><div class="note" id="tNote"></div>`;
+    odoA = makeOdo($("tA"), 3, { sign: true }); odoB = makeOdo($("tB"), 2, { sign: true });
+  } else {
+    b.innerHTML = `<div class="row"><div><div class="k">腕の角度</div><div class="v"><span class="odo" id="tA"></span><small class="deg">°</small></div></div>
+      <div><div class="k">測定器の押し出し</div><div class="v"><span class="odo" id="tB"></span><small>mm</small></div></div></div>`;
+    odoA = makeOdo($("tA"), 2); odoB = makeOdo($("tB"), 3);
+  }
+}
+function renderTag(t) {
+  const name = tagBuilt, ov = $("overlay");
+  const a = anchorOf(camState.to);
+  if (!a) { tag.style.opacity = 0; ov.style.opacity = 0; return; }
+  // 置き直しの途中は札と線を隠す（機体が列をまたいで滑るので）
+  if (camState.k >= .92) camState.sideMove = false;
+  const moving = !!camState.sideMove;
+  tag.style.opacity = moving ? 0 : 1; ov.style.opacity = moving ? 0 : 1;
+  const v = a.project(cam), ax = (v.x + 1) / 2 * 1920, ay = (1 - v.y) / 2 * 1080;
+  const [m0, m1] = COL[S.side].model, w = tag.offsetWidth, h = tag.offsetHeight;
+  const wantX = S.side === "L" ? ax - 150 - w : ax + 150;
+  const lo = S.side === "L" ? Math.max(m0, CHARA_X.L + 210) : m0, hi = S.side === "R" ? Math.min(m1, CHARA_X.R - 10) : m1;   // キャラクターに重ねない
+  const want = [clamp(wantX, lo, hi - w), clamp(ay + TAG_DY[camState.to] - h / 2, 380, 1010 - h)];
+  if (!tagPos || moving) tagPos = want;
+  tagPos = [lerp(tagPos[0], want[0], reduce ? 1 : .15), lerp(tagPos[1], want[1], reduce ? 1 : .15)];
+  tag.style.transform = `translate(${tagPos[0]}px, ${tagPos[1]}px)`;
+  const ex = clamp(ax, tagPos[0], tagPos[0] + w), ey = clamp(ay, tagPos[1], tagPos[1] + h);
+  const L = $("lead"); L.setAttribute("x1", ex); L.setAttribute("y1", ey); L.setAttribute("x2", ax); L.setAttribute("y2", ay);
+  $("dot").setAttribute("cx", ax); $("dot").setAttribute("cy", ay);
+  for (const [id, off] of [["ringA", 0], ["ringB", .5]]) {
+    const q = ((t / 1600) + off) % 1, c = $(id);
+    c.setAttribute("cx", ax); c.setAttribute("cy", ay); c.setAttribute("r", 10 + q * 46); c.setAttribute("stroke-opacity", 1 - q);
+  }
+  if (name === "drive" && !S.manual) {
+    const d = $("tDest"); if (d && d.textContent !== S.dest) d.textContent = S.dest;
+    odoA && odoA(remaining());
+    const bar = $("tBar"); if (bar) bar.style.width = R.total ? (100 * (1 - remaining() / R.total)) + "%" : "100%";
+  } else if (name === "lift") {
+    odoA && odoA(D.liftMm != null ? D.liftMm : lift());
+    const n = $("tNote"); if (n) n.textContent = !D.liftOk ? "接続待ち" : D.liftDir === "up" ? "▲ 上昇中" : D.liftDir === "down" ? "▼ 下降中" : "";
+  } else if (name === "camera") {
+    odoA && odoA(J.yaw); odoB && odoB(J.pitch);
+    const n = $("tNote"); if (n) n.textContent = !D.camOk ? "接続待ち" : S.searching ? "吊り金具を探しています" : "";
+  } else if (name === "arm") { odoA && odoA(J.arm); odoB && odoB(J.tip); }
+}
+
+/* ───────── 転がる数字（第 1 案と同じ） ───────── */
+function makeOdo(el, digits, opts = {}) {
+  el.innerHTML = "";
+  const cells = [];
+  if (opts.sign) { const s = document.createElement("span"); s.className = "sym sign"; el.appendChild(s); cells.sign = s; }
+  for (let i = 0; i < digits; i++) {
+    if (opts.dot === i) { const d = document.createElement("span"); d.className = "sym"; d.textContent = "."; el.appendChild(d); }
+    const d = document.createElement("span"); d.className = "d";
+    const strip = document.createElement("span");
+    for (let n = 0; n <= 9; n++) { const c = document.createElement("i"); c.textContent = n; strip.appendChild(c); }
+    d.appendChild(strip); el.appendChild(d); cells.push(strip);
+  }
+  let last = null, lastAt = 0;
+  return (v) => {
+    const scale = opts.dot != null ? Math.pow(10, digits - opts.dot) : 1;
+    const n = Math.round(Math.abs(v) * scale);
+    const sign = cells.sign ? (v < -0.5 ? "−" : v > 0.5 ? "+" : "") : "";
+    if (sign + n === last) return;
+    const now = performance.now();
+    if (now - lastAt < 520 && last !== null) return;
+    last = sign + n; lastAt = now;
+    const str = String(n).padStart(digits, "0").slice(-digits);
+    const intEnd = opts.dot != null ? opts.dot : digits;
+    cells.forEach((strip, i) => {
+      const lead = i < intEnd - 1 && str.slice(0, i + 1).split("").every((c) => c === "0");
+      strip.style.transform = `translateY(${-Number(str[i]) * 1.1}em)`;
+      strip.parentElement.classList.toggle("off", lead);
+    });
+    if (cells.sign) cells.sign.textContent = sign;
+  };
+}
+
+/* ───────── 測定の工程（段と言葉は dg が送る: 自律測定の 7 段／お立会の 5 段） ───────── */
+let procKey = "";
+function renderProc() {
+  const p = D.proc; if (!p) return;
+  const key = p.flow + p.steps.join() + p.subs.join();
+  if (key !== procKey) {
+    procKey = key;
+    $("steps").innerHTML = p.steps.map((s, i) => `<li><i></i>${s}${i === p.sub_at ? `<div class="subs">${p.subs.map((x) => `<span>${x}</span>`).join("")}</div>` : ""}</li>`).join("");
+  }
+  const manual = S.manual && p.on < 0;
+  document.querySelectorAll("#steps > li").forEach((el, i) => { el.className = p.done.includes(i) ? "done" : i === p.on && !manual ? "on" : ""; });
+  document.querySelectorAll("#steps .subs span").forEach((s, i) => { s.className = p.sub_done.includes(i) ? "done" : i === p.sub_on ? "on" : ""; });
+  $("nDone").textContent = p.count;
+}
+
+/* ───────── カメラ映像（hve のカメラの MJPEG。上に照準・向きの目盛りを重ねる） ───────── */
+const fcv = $("feed"), fctx = fcv.getContext("2d");
+let feedOn = false;
+function drawFeed(t) {
+  const host = fcv.parentElement; if (fcv.width !== host.clientWidth || fcv.height !== host.clientHeight) { fcv.width = host.clientWidth; fcv.height = host.clientHeight; }
+  const c = fctx, w = fcv.width, h = fcv.height, yaw = J.yaw;
+  c.clearRect(0, 0, w, h);
+  if (S.searching) {
+    const bx = w / 2 + Math.sin(t / 900) * w * .18, by = h * .42, bw = w * .42, bh = h * .3;
+    c.strokeStyle = C.blueL; c.lineWidth = 3; c.setLineDash([14, 9]); c.lineDashOffset = -t / 25; c.strokeRect(bx - bw / 2, by - 20, bw, bh); c.setLineDash([]);
+    c.fillStyle = C.blueL; c.font = "700 22px 'BIZ UDPGothic', sans-serif"; c.textAlign = "left"; c.fillText("探しています", bx - bw / 2, by - 30);
+  }
+  const v = c.createRadialGradient(w / 2, h / 2, h * .3, w / 2, h / 2, w * .75); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.55)");
+  c.fillStyle = v; c.fillRect(0, 0, w, h);
+  if (!feedOn) return;
+  c.strokeStyle = "rgba(255,255,255,.75)"; c.lineWidth = 2; c.beginPath();
+  c.moveTo(w / 2 - 30, h / 2); c.lineTo(w / 2 - 10, h / 2); c.moveTo(w / 2 + 10, h / 2); c.lineTo(w / 2 + 30, h / 2);
+  c.moveTo(w / 2, h / 2 - 30); c.lineTo(w / 2, h / 2 - 10); c.moveTo(w / 2, h / 2 + 10); c.lineTo(w / 2, h / 2 + 30); c.stroke();
+  if (h > 300 && D.yawKnown) {
+    c.fillStyle = "rgba(255,255,255,.75)"; c.font = "500 15px 'IBM Plex Sans', sans-serif"; c.textAlign = "center";
+    for (let a = -180; a <= 180; a += 10) { const x = w / 2 + (a - yaw) * 6; if (x < 30 || x > w - 30) continue; c.fillRect(x, h - 62, 2, a % 30 === 0 ? 14 : 7); if (a % 30 === 0) c.fillText(a + "°", x, h - 70); }
+    c.fillStyle = C.blueL; c.beginPath(); c.moveTo(w / 2, h - 46); c.lineTo(w / 2 - 8, h - 34); c.lineTo(w / 2 + 8, h - 34); c.closePath(); c.fill();
+  }
+}
+
+/* ───────── 地図（th の会場の地図。無ければピン・機体・経路を囲む範囲に格子だけ） ───────── */
+const mapCv = $("map"), mctx = mapCv.getContext("2d");
+let mapBg = null, mapScale = 1, mapOx = 0, mapOy = 0, mapKey = "";
+let VB = { x0: -5, x1: 5, y0: -5, y1: 5 };
+const P = (x, y) => [mapOx + (x - VB.x0) * mapScale, mapOy + (VB.y1 - y) * mapScale];
+// 地図の PNG（空き 255・壁 0・分からない 205）を、白い床・黒い点の壁・淡い地に塗り替える
+function recolorMap(img) {
+  const cv = document.createElement("canvas"); cv.width = img.width; cv.height = img.height;
+  const c = cv.getContext("2d"); c.drawImage(img, 0, 0);
+  const d = c.getImageData(0, 0, cv.width, cv.height), a = d.data;
+  for (let i = 0; i < a.length; i += 4) {
+    const v = a[i];
+    if (v >= 250) { a[i] = a[i + 1] = a[i + 2] = 255; a[i + 3] = 255; }
+    else if (v <= 50) { a[i] = a[i + 1] = a[i + 2] = 17; a[i + 3] = 153; }
+    else a[i + 3] = 0;
+  }
+  c.putImageData(d, 0, 0);
+  return cv;
+}
+function mapBounds() {
+  const m = D.mapMeta;
+  if (m && D.mapImg) return { x0: m.origin_x, y0: m.origin_y, x1: m.origin_x + m.width * m.resolution, y1: m.origin_y + m.height * m.resolution };
+  const pts = [...D.panels.map((p) => [p.x, p.y]), ...D.route];
+  if (D.home) pts.push([D.home.x, D.home.y]);
+  if (R.has) pts.push([R.tx, R.ty]);
+  if (!pts.length) return { x0: -5, x1: 5, y0: -3, y1: 3 };
+  let x0 = Math.min(...pts.map((p) => p[0])) - 1.5, x1 = Math.max(...pts.map((p) => p[0])) + 1.5;
+  let y0 = Math.min(...pts.map((p) => p[1])) - 1.5, y1 = Math.max(...pts.map((p) => p[1])) + 1.5;
+  const q = (v, f) => f(v * 2) / 2;   // 0.5 m 刻みにして、少しの動きで描き直さない
+  x0 = q(x0, Math.floor); y0 = q(y0, Math.floor); x1 = Math.max(q(x1, Math.ceil), x0 + 10); y1 = Math.max(q(y1, Math.ceil), y0 + 6);
+  return { x0, x1, y0, y1 };
+}
+function buildMap() {
+  const w = mapCv.parentElement.clientWidth, h = mapCv.parentElement.clientHeight;
+  const b = mapBounds(), key = [w, h, b.x0, b.x1, b.y0, b.y1, D.mapVer].join();
+  if (mapKey === key) return; mapKey = key; VB = b;
+  mapCv.width = w; mapCv.height = h;
+  const top = 26, bottom = 54, side = 24, aw = w - side * 2, ah = h - top - bottom;
+  mapScale = Math.min(aw / (VB.x1 - VB.x0), ah / (VB.y1 - VB.y0));
+  mapOx = side + (aw - (VB.x1 - VB.x0) * mapScale) / 2; mapOy = top + (ah - (VB.y1 - VB.y0) * mapScale) / 2;
+  const off = document.createElement("canvas"); off.width = w; off.height = h;
+  const c = off.getContext("2d");
+  c.fillStyle = "#eef4f9"; c.fillRect(0, 0, w, h);
+  const [ax, ay] = P(VB.x0, VB.y1), [bx, by] = P(VB.x1, VB.y0);
+  if (D.mapImg) { c.imageSmoothingEnabled = false; c.drawImage(D.mapImg, ax, ay, bx - ax, by - ay); }
+  else { c.fillStyle = "#ffffff"; c.fillRect(ax, ay, bx - ax, by - ay); }
+  c.strokeStyle = rgba(C.blue, .07); c.lineWidth = 1;
+  for (let x = Math.ceil(VB.x0); x <= VB.x1; x++) { const [a] = P(x, 0); c.beginPath(); c.moveTo(a, ay); c.lineTo(a, by); c.stroke(); }
+  for (let y = Math.ceil(VB.y0); y <= VB.y1; y++) { const [, b2] = P(0, y); c.beginPath(); c.moveTo(ax, b2); c.lineTo(bx, b2); c.stroke(); }
+  mapBg = off;
+}
+function drawMap(t) {
+  buildMap(); if (!mapBg) return;
+  const c = mctx; c.drawImage(mapBg, 0, 0);
+  const fs = Math.round(clamp(mapScale * .42, 12, 19)), showName = mapScale > 20;
+  c.textAlign = "center";
+  const destId = !S.manual && D.goal && D.goal.kind === "panel" ? D.goal.panel_id : null;
+  for (const p of D.panels) {
+    const [px, py] = P(p.x - .35, p.y + .43), done = D.done.has(p.id), isDest = destId === p.id && !done, pw = .7 * mapScale, ph = .86 * mapScale;
+    c.fillStyle = isDest ? rgba(C.orange, .16) : C.blueP; c.fillRect(px, py, pw, ph);
+    c.strokeStyle = isDest ? C.orange : done ? C.blue : C.blueL; c.lineWidth = isDest || done ? 3 : 2; c.strokeRect(px, py, pw, ph);
+    c.fillStyle = isDest ? C.ink : rgba(C.ink, .55); c.font = `${isDest ? 700 : 400} ${fs}px 'BIZ UDPGothic', sans-serif`;
+    if (showName && p.label) c.fillText(p.label, px + pw / 2, py - 7);
+  }
+  if (D.home) { const [hx, hy] = P(D.home.x, D.home.y); c.strokeStyle = rgba(C.ink, .35); c.setLineDash([5, 5]); c.lineWidth = 2;
+    c.beginPath(); c.arc(hx, hy, .45 * mapScale, 0, 7); c.stroke(); c.setLineDash([]); }
+  if (D.goal && !S.manual && R.has) {
+    // 経路の残り（機体にいちばん近い点から先）。経路が行き先と合わなければ、まっすぐ結ぶ
+    let pts = D.route, near = 0;
+    if (pts.length && Math.hypot(pts[pts.length - 1][0] - D.goal.x, pts[pts.length - 1][1] - D.goal.y) < .5) {
+      let best = 1e9; pts.forEach((q, i) => { const d = Math.hypot(q[0] - R.x, q[1] - R.y); if (d < best) { best = d; near = i; } });
+      pts = pts.slice(near + 1);
+    } else pts = [[D.goal.x, D.goal.y]];
+    c.strokeStyle = C.orange; c.lineWidth = 4; c.setLineDash([10, 10]); c.lineDashOffset = -t / 30;
+    c.beginPath(); c.moveTo(...P(R.x, R.y)); for (const q of pts) c.lineTo(...P(q[0], q[1])); c.stroke(); c.setLineDash([]);
+    const [gx, gy] = P(D.goal.x, D.goal.y), q = (t / 1400) % 1;
+    c.strokeStyle = rgba(C.orange, 1 - q); c.lineWidth = 3; c.beginPath(); c.arc(gx, gy, 8 + q * 38, 0, 7); c.stroke();
+    c.fillStyle = C.orange; c.beginPath(); c.arc(gx, gy, 8, 0, 7); c.fill();
+  }
+  c.lineCap = "round";
+  for (let i = 1; i < R.trail.length; i++) {
+    const a = R.trail[i - 1], b = R.trail[i];
+    c.strokeStyle = rgba(C.blue, i / R.trail.length * .5); c.lineWidth = 6; c.beginPath(); c.moveTo(...P(a[0], a[1])); c.lineTo(...P(b[0], b[1])); c.stroke();
+  }
+  if (!R.has) return;
+  const [rx, ry] = P(R.x, R.y), me = S.manual ? C.orange : C.blue;
+  c.save(); c.translate(rx, ry); c.rotate(-R.yaw);
+  const fan = c.createRadialGradient(0, 0, 0, 0, 0, 3 * mapScale); fan.addColorStop(0, rgba(me, .2)); fan.addColorStop(1, rgba(me, 0));
+  c.fillStyle = fan; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 3 * mapScale, -0.8, 0.8); c.closePath(); c.fill();
+  const s = Math.max(14, .55 * mapScale);
+  c.fillStyle = me; c.beginPath(); c.roundRect(-s / 2, -s / 2, s, s, 5); c.fill();
+  c.fillStyle = "#fff"; c.beginPath(); c.moveTo(s * .34, 0); c.lineTo(-s * .14, -s * .25); c.lineTo(-s * .14, s * .25); c.closePath(); c.fill();
+  c.restore();
+}
+
+/* ───────── 場面の題・字幕（第 1 案と同じ。字幕は dg の出来事） ───────── */
+let curTitle = "";
+function setScene(title, detail) {
+  if (title === curTitle) { if ($("detail").style.opacity !== "0" && $("detail").textContent !== detail) $("detail").textContent = detail; return; }
+  curTitle = title;
+  const el = $("title"), old = el.querySelector(".new");
+  el.innerHTML = "";
+  if (old) { old.className = "old"; el.appendChild(old); setTimeout(() => old.remove(), 400); }
+  const wrap = document.createElement("span"); wrap.className = "new";
+  [...title].forEach((c, i) => { const s = document.createElement("span"); s.className = "ch"; s.textContent = c === " " ? " " : c; s.style.animationDelay = (0.18 + i * 0.035) + "s"; wrap.appendChild(s); });
+  el.appendChild(wrap);
+  const fit = el.clientWidth / wrap.offsetWidth;   // 題の欄に 1 行で収まる大きさまで字を縮める
+  if (fit < 1) wrap.style.fontSize = Math.floor(72 * fit) + "px";
+  const d = $("detail"); d.style.opacity = 0;
+  setTimeout(() => { d.textContent = detail; d.style.opacity = 1; }, 380);
+}
+function caption(text, time) {
+  $("capTime").textContent = DG.clock(time);
+  const old = $("capText"); const n = old.cloneNode(); n.textContent = text; old.replaceWith(n);
+}
+
+/* ───────── いまの様子を受ける（/ws。何も送らない: spec DG-P1） ───────── */
+const FOCUS = { cart: "drive", head: "camera", lift: "lift", arm: "arm" };
+const OWNER_SS = ["recheck", "raise", "scan", "estimate"];
+function setManual(on) {
+  S.manual = on; charaSet();
+  $("legDest").style.display = on ? "none" : ""; $("legMe").style.background = on ? "var(--orange)" : "var(--blue)";   // 手動では目的地を出さず、機体の印はオレンジ
+  if (camState.to === "drive") swapTag();
+}
+function liftJoints(total) {   // 中段と上段を同じ割合で（モックアップの liftTo と同じ分け方。模型の伸びの範囲に収める）
+  const up = Math.min(250, total * 250 / 807), mid = clamp(total - up, 0, 900);
+  JT.up = up; JT.mid = mid;
+}
+function apply(s) {
+  D.snap = s;
+  const ok = (k) => !!(s.sources[k] && s.sources[k].ok);
+  const sc = s.scene, key = sc.key;
+  S.estop = key === "estop" || key === "halted";
+  $("stage").classList.toggle("stopped", S.estop);
+  setScene(sc.title, sc.detail);
+
+  const st = s.stage || { section: "drive", focus: "cart", manual: false };
+  if (st.manual !== S.manual) setManual(st.manual);
+  setMode(st.section); focusTo(FOCUS[st.focus] || "drive");
+
+  // 機体の可動部
+  const lift = ok("lift") ? s.lift : null, cam = ok("cam_state") ? s.camera_pose : null, wit = ok("witness") ? s.witness : null;
+  D.liftOk = !!(lift && lift.height_mm != null);
+  if (D.liftOk) { D.liftMm = lift.height_mm; liftJoints(lift.height_mm); }
+  D.liftDir = lift ? lift.dir : null;
+  D.camOk = !!cam;
+  D.yawKnown = !!(cam && cam.known && cam.yaw_deg != null);
+  if (D.yawKnown) JT.yaw = cam.yaw_deg;
+  if (cam && cam.pitch_deg != null) JT.pitch = cam.pitch_deg;
+  const armOut = (wit && wit.arm_deployed) || (lift && lift.arm_out);
+  JT.arm = armOut ? 90 : ARM0; JT.tip = 0;   // 測定器の先端はまだ上下しない
+
+  S.owner = (cam && cam.operator === "human") || (lift && lift.operator === "human") ? "human"
+    : OWNER_SS.includes(key) ? "ss" : key === "measure" || key.startsWith("witness_") ? "fk" : "";
+  S.searching = key === "scan";
+
+  // 位置・行き先・経路
+  if (s.pose && ok("th")) {
+    if (!R.has) Object.assign(R, { x: s.pose.x, y: s.pose.y, yaw: s.pose.yaw });
+    Object.assign(R, { tx: s.pose.x, ty: s.pose.y, tyaw: s.pose.yaw, has: true });
+  }
+  D.route = (s.route && s.route.points) || [];
+  D.goal = s.goal || null;
+  S.dest = D.goal ? (D.goal.name || "") : "";
+  const gk = D.goal ? [D.goal.kind, D.goal.panel_id, D.goal.x, D.goal.y].join() : "";
+  if (gk !== D.goalKey) { D.goalKey = gk; D.total = remaining(); } else D.total = Math.max(D.total, remaining());
+  R.total = D.total;
+
+  // 盤・待機場所（th のピン。自律測定の配置図の盤も）
+  const pins = s.pins || [];
+  D.panels = pins.filter((p) => p.kind === "PANEL").map((p) => ({ id: p.id, label: p.label, x: p.x, y: p.y }));
+  for (const p of (s.layout && s.layout.panels) || []) if (p.x != null) D.panels.push({ id: p.id, label: p.label, x: p.x, y: p.y });
+  D.home = pins.find((p) => p.kind === "HOME") || null;
+  D.proc = s.proc || null;
+  D.done = new Set([...((D.proc && D.proc.measured) || []), ...(s.results || []).filter((r) => r.result === "DONE").map((r) => r.panel_id)]);
+
+  // 会場の地図
+  if (s.map && s.map.version !== D.mapVer) {
+    const v = s.map.version, img = new Image();
+    img.onload = () => { if (v !== D.mapVer) return; D.mapImg = recolorMap(img); D.mapMeta = s.map; mapKey = ""; };
+    D.mapVer = v; img.src = `/map.png?v=${v}`;
+  }
+  $("mapWait").hidden = !!(D.mapImg || R.has);
+
+  // カメラ映像
+  const want = !!(s.camera && s.camera.configured);
+  if (want !== feedOn) { feedOn = want; $("feedImg").src = want ? "/camera.mjpg" : ""; $("feedImg").hidden = !want; }
+  $("feedWait").hidden = want && ok("camera");
+}
+
+/* ───────── ループ ───────── */
+let last = performance.now(), trailAt = 0, prevFrame = performance.now();
+function frame(now) {
+  const dtMs = Math.min(100, now - last), dt = dtMs / 1000; last = now;
+  for (const k of Object.keys(J)) J[k] += clamp(JT[k] - J[k], -RATE[k] * dt, RATE[k] * dt);
+  stepRobot(dt);
+  if (R.has && now - trailAt > 150) {
+    trailAt = now; const l = R.trail[R.trail.length - 1];
+    if (!l || Math.hypot(l[0] - R.x, l[1] - R.y) > .01) { R.trail.push([R.x, R.y]); if (R.trail.length > 70) R.trail.shift(); }
+  }
+  $("stage").style.setProperty("--scene", S.estop ? C.red : C.blue);
+  updateGrid();
+  if (ready) { applyJoints(); robot.updateMatrixWorld(true); updateRope(); }
+  cone.material.color.setHex(S.owner === "human" ? 0xff823f : 0x0785d5); coneEdge.material.color.copy(cone.material.color);
+  cone.material.opacity = .10 + Math.sin(now / 400) * .03;
+  cone.visible = ready && (camState.to === "camera" || camState.to === "lift");
+  updateCamera(now, Math.min(100, now - prevFrame)); prevFrame = now;
+  if (!reduce || !frame.bgOnce) { drawBg(now); frame.bgOnce = true; }   // 動きを控える設定では 1 度だけ描く
+  renderer.render(scene, cam);
+  if (EL.feed.dataset.hidden !== "1" || EL.feed.getAnimations().length) drawFeed(now);
+  if (EL.map.dataset.hidden !== "1" || EL.map.getAnimations().length || EL.map.offsetLeft > -600 && EL.map.offsetLeft < 1920) drawMap(now);
+  renderTag(now); renderProc();
+  const who = S.owner === "ss" ? "画像認識が自動で動かしています" : S.owner === "fk" ? "測定機能が自動で動かしています" : S.owner === "human" ? "人が画面で動かしています" : "";
+  if ($("who").textContent !== who) $("who").textContent = who;
+  const d = new Date().toTimeString().slice(0, 8); $("clock").textContent = d; $("feedTime").textContent = d;
+  requestAnimationFrame(frame);
+}
+buildTag("drive"); applyLayout(false);
+window.__dbg = { S, J, JT, R, D, camState };   // 確かめ用
+document.fonts.ready.then(async () => {
+  requestAnimationFrame(frame);
+  DG.connect({
+    onSnapshot: apply,
+    onEvent: (ev) => caption(ev.text, ev.time),
+    onHistory: (evs) => evs.length && caption(evs[evs.length - 1].text, evs[evs.length - 1].time),
+  });
+  try { await loadRobot(); } catch (e) { console.error(e); $("loading").textContent = "機体の模型を読み込めませんでした"; }
+});
 </script>
 </body>
 </html>

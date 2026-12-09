@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import mimetypes
 import pathlib
 from typing import Optional
 
@@ -13,6 +14,14 @@ from .hub import Hub
 from .mjpeg import MjpegRelay
 
 log = logging.getLogger("dg.server")
+
+# 実演発表ビューの絵・字体・Draco（Python の型表に無いことがある）
+try:  # aiohttp 3.9 以降は自分の型表を持つ
+    from aiohttp.web_fileresponse import CONTENT_TYPES as _TYPES
+except ImportError:
+    _TYPES = mimetypes
+for _ext, _type in ((".webp", "image/webp"), (".wasm", "application/wasm"), (".ttf", "font/ttf")):
+    _TYPES.add_type(_type, _ext)
 
 WEB_DIR = pathlib.Path(__file__).resolve().parent.parent / "web"
 VIEWS = {"/": "index.html", "/stage": "stage.html", "/guide": "guide.html", "/caption": "caption.html"}

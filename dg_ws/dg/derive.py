@@ -235,3 +235,83 @@ def stage_view(scene_key: str, face: str, robot: Optional[Dict[str, Any]],
     else:
         focus = "cart"
     return {"section": section, "focus": focus, "manual": manual}
+
+
+# --- 測定の工程のカード（デザイン §3.8） ---
+
+AUTO_STEPS = {"goal": 0, "recheck": 1, "raise": 2, "scan": 3, "estimate": 4, "measure": 5, "lower": 6}
+WITNESS_STEPS = {"panel_nav": 0, "camera_view": 2, "arm_manual": 3,
+                 "witness_prep": 3, "witness_deploy": 3, "witness_measure": 3, "witness_stow": 3, "home": 4}
+WITNESS_SUBS = {"witness_deploy": 0, "witness_measure": 1, "witness_stow": 2}
+DRIVE_BY_HAND = ("manual", "follow", "replay")
+
+
+class ProcTracker:
+    """測定の工程のカードの、済んだ段・いまの段を覚える。
+
+    自律測定（fk の段が動いている・th が AUTO_MEASURE）は 7 段を順に進める（いまの段より前は済み）。
+    お立会の実演は 5 段で、**順が入れ替わってもよい**: いまの段を離れたら済みにする（カメラと測定が逆でもよい）。
+    盤の前に着いたら「盤へ向かう」「盤の前に着く」を済みにする。盤へ向かい直したら最初からにする。
+    止まっている場面・表に無い場面では、済み・いまを替えない。
+    """
+
+    def __init__(self):
+        self.done: set = set()
+        self.on = -1
+        self.sub = -1
+        self.measured: List[str] = []   # お立会の実演で測った盤（th のピンの id）
+        self._panel = None
+
+    def step(self, scene_key: str, flow: str, lift: Optional[Dict[str, Any]], goal: Optional[Dict[str, Any]]):
+        if flow == "auto":
+            self.done, self.sub = set(), -1
+            if scene_key in AUTO_STEPS:
+                self.on = AUTO_STEPS[scene_key]
+            elif scene_key == "finish":
+                self.on = 7
+            return
+        if goal and goal.get("kind") == "panel":
+            self._panel = goal.get("panel_id")
+        step = WITNESS_STEPS.get(scene_key)
+        if scene_key == "lift" and _is_human(lift):
+            step = 2   # 人がカメラで見るために昇降機を上げ下げしている
+        if scene_key in DRIVE_BY_HAND:
+            self.on, self.sub = -1, -1   # 人が走らせている間は、どの段も「いま」にしない
+            return
+        if step == 0 and (0 in self.done or 4 in self.done):
+            self.done, self.on, self.sub = set(), -1, -1   # 盤へ向かい直した
+        if scene_key == "at_panel" or (step is not None and step >= 2):
+            self.done |= {0, 1}
+        if scene_key in ("at_panel", "idle") or step is not None:
+            if self.on >= 0 and self.on != step:
+                self._finish(self.on)
+            self.on = -1 if step is None else step
+            self.sub = WITNESS_SUBS.get(scene_key, -1) if self.on == 3 else -1
+
+    def _finish(self, step: int) -> None:
+        self.done.add(step)
+        if step == 3 and self._panel and self._panel not in self.measured:
+            self.measured.append(self._panel)
+
+    def view(self, flow: str, results: Optional[Sequence[Dict[str, Any]]]) -> Dict[str, Any]:
+        from .scene import PROC_FLOWS
+        steps, subs, sub_at = PROC_FLOWS[flow]
+        if flow == "auto":
+            done = list(range(min(self.on, len(steps))))
+            on = self.on if self.on < len(steps) else -1
+            count = sum(1 for r in results or [] if r.get("result") == "DONE")
+            sub = -1
+        else:
+            done, on, sub = sorted(self.done), self.on, self.sub
+            count = len(self.measured)
+        sub_done = list(range(len(subs))) if sub_at in done else list(range(max(sub, 0)))
+        return {"flow": flow, "steps": list(steps), "subs": list(subs), "sub_at": sub_at,
+                "done": done, "on": on, "sub_on": sub, "sub_done": sub_done if on == sub_at or sub_at in done else [],
+                "count": count, "measured": list(self.measured)}
+
+
+def proc_flow(robot: Optional[Dict[str, Any]], measure: Optional[Dict[str, Any]]) -> str:
+    phase = ((measure or {}).get("phase") or "").upper()
+    if phase not in ("", "IDLE") or _effective_mode(robot or {}) == "AUTO_MEASURE":
+        return "auto"
+    return "witness"

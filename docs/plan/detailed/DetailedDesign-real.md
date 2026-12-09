@@ -221,6 +221,20 @@ th の PC（GPU なし）。**dg を起こす前と後で比べる**（同じ操
  "witness":{"phase":"MEASURE","result":null}}
 ```
 
+2026-12-09 に実演発表ビュー第 2 案（`DG-D17`）のために足した区分:
+
+```json
+{"stage":{"section":"measure","focus":"arm","manual":false},
+ "proc":{"flow":"witness","steps":["盤へ向かう","盤の前に着く","カメラで見る","測定する","待機場所へ戻る"],
+         "subs":["腕を起こす","近づける","腕をしまう"],"sub_at":3,"done":[0,1,2],"on":3,"sub_on":1,"sub_done":[0],
+         "count":0,"measured":[]},
+ "pins":[{"id":"pin-3","name":"A","kind":"PANEL","x":2.0,"y":1.0,"yaw":1.57,"label":"盤 1"}]}
+```
+
+- `stage`: 区切り（`drive`／`camera`／`measure`）・3D の寄り先（`cart`／`head`／`lift`／`arm`）・手動か（[DetailedDesign.md](DetailedDesign.md) §4 の区切りの決め方）。
+- `proc`: 測定の工程のカード。`flow` は `auto`（fk の段が動いている・th が `AUTO_MEASURE`。7 段を順に）か `witness`（5 段。**いまの段を離れたら済み**にするので順が入れ替わってもよい。盤の前に着いたら 0・1 を済み。盤へ向かい直したら最初から。止まっている間は替えない）。段の言葉は `scene.py` の `PROC_FLOWS`（`DG-P4`）。`count` は自律は結果の `DONE` の数、お立会は測り終えた盤（th のピン）の数。`measured` はその盤の id。`derive.ProcTracker`。
+- `pins[].label`: th の盤のピンを「盤 N」と呼ぶ札（`PANEL` だけ）。
+
 `sources` に足す鍵: `cam_state`（カメラモジュールの状態）・`witness`。`screen.basis` は `active_screen`／`owner`（hve の持ち主）／`state`（推し量り）／`default`。
 
 ## 10. 設定（`dg.json` に足す鍵）

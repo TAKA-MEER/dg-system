@@ -166,3 +166,52 @@ def test_stage_view_keeps_section_while_stopped():
     # 表に無い場面（自律測定の周りを調べる・選ぶ）は前の区切りのまま
     assert stage_view("survey", "fk", None, None, None, prev)["section"] == "camera"
     assert stage_view("estop", "th", None, None, None, None)["section"] == "drive"
+
+
+# --- 測定の工程のカード ---
+
+def _run(keys, lift=None, goal=None):
+    from dg.derive import ProcTracker
+    t = ProcTracker()
+    seen = []
+    for k in keys:
+        t.step(k, "witness", lift, goal)
+        v = t.view("witness", None)
+        seen.append((v["on"], tuple(v["done"]), v["sub_on"]))
+    return t, seen
+
+
+def test_proc_witness_in_order():
+    g = {"kind": "panel", "panel_id": "b"}
+    t, seen = _run(["idle", "panel_nav", "at_panel", "camera_view", "at_panel", "witness_prep", "witness_deploy",
+                    "witness_measure", "witness_stow", "at_panel", "home", "idle"], goal=g)
+    assert seen[1] == (0, (), -1)
+    assert seen[2] == (-1, (0, 1), -1)            # 着いて止まったら済み
+    assert seen[3] == (2, (0, 1), -1)
+    assert seen[6] == (3, (0, 1, 2), 0) and seen[7][2] == 1 and seen[8][2] == 2
+    assert seen[-2] == (4, (0, 1, 2, 3), -1) and seen[-1] == (-1, (0, 1, 2, 3, 4), -1)
+    assert t.measured == ["b"] and t.view("witness", None)["count"] == 1
+
+
+def test_proc_witness_measure_before_camera_and_estop_keeps():
+    t, seen = _run(["panel_nav", "at_panel", "witness_deploy", "estop", "witness_stow", "at_panel", "lift", "at_panel"],
+                   lift={"operator": "human"})
+    assert seen[3] == seen[2]                      # 非常停止の間は替えない
+    assert seen[5] == (-1, (0, 1, 3), -1)          # 測定が先に済む
+    assert seen[6][0] == 2 and seen[7] == (-1, (0, 1, 2, 3), -1)
+
+
+def test_proc_resets_on_new_trip_and_hides_now_while_driving_by_hand():
+    t, seen = _run(["panel_nav", "at_panel", "home", "idle", "manual", "panel_nav"])
+    assert seen[4][0] == -1
+    assert seen[5] == (0, (), -1)
+
+
+def test_proc_auto_is_linear():
+    from dg.derive import ProcTracker
+    t = ProcTracker()
+    t.step("scan", "auto", None, None)
+    v = t.view("auto", [{"result": "DONE"}, {"result": "SKIPPED"}])
+    assert v["on"] == 3 and v["done"] == [0, 1, 2] and v["count"] == 1 and len(v["steps"]) == 7
+    t.step("finish", "auto", None, None)
+    assert t.view("auto", None)["done"] == list(range(7)) and t.view("auto", None)["on"] == -1

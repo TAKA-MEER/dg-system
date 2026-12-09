@@ -10,7 +10,7 @@ import time
 from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Optional, Set
 
-from .derive import Settle, decide_face, resolve_goal, stage_view
+from .derive import ProcTracker, Settle, decide_face, pin_label, proc_flow, resolve_goal, stage_view
 from .narrator import Narrator
 from .scene import decide, panel_label, skip_reason_text
 
@@ -45,6 +45,7 @@ class Hub:
         self._shown_scene: Optional[Dict[str, Any]] = None
         self._quiet_since: Optional[float] = None
         self._stage: Optional[Dict[str, Any]] = None
+        self._proc = ProcTracker()
         self.clock = clock
         self.state: Dict[str, Any] = {k: None for k in SECTION_SOURCE}
         self.last_seen: Dict[str, Optional[float]] = {s: None for s in SOURCES}
@@ -100,6 +101,8 @@ class Hub:
                                                        live("measure"), self.screen_active_window_s))
         stage = self._stage = stage_view(scene["key"], face, live("robot"), live("lift"), live("camera_pose"),
                                          self._stage)
+        flow = proc_flow(live("robot"), live("measure"))
+        self._proc.step(scene["key"], flow, live("lift"), goal)
         snap = {
             "scene": scene,
             "sources": sources,
@@ -107,6 +110,8 @@ class Hub:
             "screen": {"face": face, "basis": basis},
             "stage": stage,
             "goal": goal,
+            "proc": self._proc.view(flow, self.state.get("results")),
+            "pins": _label_pins(self.state.get("pins")),
             "layout": _label_layout(self.state.get("layout")),
             "results": _label_results(self.state.get("results")),
             "camera": {"configured": self.camera_configured},
@@ -182,6 +187,13 @@ class Hub:
         while True:
             self.pump(keepalive_s)
             await asyncio.sleep(period)
+
+
+def _label_pins(pins):
+    """th のピンに「盤 N」の札を付ける（表示側に文言を持たない。spec DG-P4）。"""
+    if not pins:
+        return pins
+    return [dict(p, label=pin_label(pins, p.get("id"))) if p.get("kind") == "PANEL" else dict(p) for p in pins]
 
 
 def _label_layout(layout: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
