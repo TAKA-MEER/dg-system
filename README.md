@@ -23,6 +23,17 @@
 
 ## 動かす
 
+いちばん簡単なのはリポジトリ直下の `start.sh`（初回は `.venv` を自動で作る。起動後にブラウザを開く）。
+
+```bash
+./start.sh            # 機材なし（偽の情報源）→ http://localhost:8092/
+./start.sh witness    # お立会試験を模した筋書き
+./start.sh real       # 実機（コンテナ dg_robot を裏で起こす）。./start.sh logs・./start.sh stop
+./start.sh test       # 試験
+```
+
+以下は手で起こすときの手順。
+
 ### 機材なし（偽の情報源。開発・リハーサル）
 
 ```bash
