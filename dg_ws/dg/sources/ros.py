@@ -64,6 +64,7 @@ def conv_system_state(m) -> Dict[str, Any]:
     return {"mode": _g(m, "mode", ""), "state": _g(m, "state", ""),
             "prev_mode": _g(m, "prev_mode", ""), "pause_reason": _g(m, "pause_reason", ""),
             "working": bool(_g(m, "working", False)),
+            "estop_from_ui": bool(_g(m, "estop_from_ui", False)),
             "estop": bool(_g(m, "estop_ui", False) or _g(m, "estop_hw", False))}
 
 

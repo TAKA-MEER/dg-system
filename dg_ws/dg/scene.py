@@ -174,6 +174,9 @@ def _decide_key(robot, phase: str, vision: Dict[str, Any], lift: Dict[str, Any],
         return "offline"
     if robot.get("estop"):
         return "estop"
+    # th の ESTOP はボタンが離れても戻すまで続く。ボタン起因でなければ重大フォルトで th が止めた（th SystemState）
+    if (robot.get("mode") or "") == "ESTOP":
+        return "estop" if robot.get("estop_from_ui") else "halted"
     faults = robot.get("faults") or []
     th_paused = (robot.get("state") or "").upper() == "PAUSE"
     if (phase == "HALTED" or wphase == "HALT" or any(f.get("severity") == "CRITICAL" for f in faults)

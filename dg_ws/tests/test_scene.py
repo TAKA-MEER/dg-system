@@ -144,6 +144,14 @@ def test_th_pause_and_estop_keep_mode():
     assert decide({"robot": {"mode": "ESTOP", "prev_mode": "PANEL_NAV", "estop": True}}, LIVE, GOAL1)["key"] == "estop"
 
 
+def test_th_estop_mode_is_never_shown_as_moving():
+    """2026-12-10 実機: mode ESTOP・ボタンの印が両方 false で「人が操作して走らせています」と出ていた。"""
+    st = {"robot": {"mode": "ESTOP", "prev_mode": "MANUAL", "state": "NONE", "estop": False}}
+    assert decide(st, LIVE, GOAL1)["key"] == "halted"
+    st["robot"]["estop_from_ui"] = True   # UI のボタンで止めて、ボタンは離したがまだ戻していない
+    assert decide(st, LIVE, GOAL1)["key"] == "estop"
+
+
 def test_arm_out_outside_witness_is_human_measuring():
     st = {"robot": {"mode": "AT_PANEL", "state": "NONE"}, "lift": {"arm_out": True, "operator": "human"}}
     assert decide(st, LIVE, GOAL1)["title"] == "人が操作して測定しています"
