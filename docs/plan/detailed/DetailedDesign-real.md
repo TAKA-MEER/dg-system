@@ -291,3 +291,18 @@ th の sim 修正（th マージ `a1038d66`。確かめた main は `41504ec3`�
    - 試験準備（PREP）: 監視を始める前に終わっていた。
    - 道がふさがって待つ BLOCKED: 題は「盤 1 へ向かっています」のまま。デザインに言い方の行が無い。人が前に立ったとき何と出すかは、デザインに尋ねる候補。
    - 盤の前で人が hve を動かすところと、お立会の測定（fk）: th の sim には無い。
+
+## 14. R2（th の実機・止めたまま）の結果（2026-12-10）
+
+th のユーザーが実機の bringup（`lidar_source:=network`・`use_stub:=false`・`enable_route_slam:=true`）を起こした状態で、`./start.sh real`（`dg_robot`・domain 10）で繋いだ。`th_robot` には触っていない。機体は非常停止のまま（走らせていない）。
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| 届いたもの | th: 地図（214×159・0.05 m）・位置・状態・ピン（待機場所・`panel_1`＝「盤 1」）。fk・ss・hve・お立会の流れは起こしていないので「接続待ち」のまま（`DG-P3`） |
+| 読むだけ（`ros2 node info /dg_collector`） | 購読 14 本。発行は `/parameter_events`・`/rosout`（rclpy が自動で作るもの）だけ。サービスのクライアントは 0。**`Action Clients` に `/ss/locate/panels` が出る**が、これは `_action/feedback` のトピックを購読しているのを ros2 cli が名前から推し量って出しているだけで、ゴール・取り消し・結果のサービスのクライアントは無い |
+| th の周期（`ros2 topic hz`・30 s、dg の前 → 後） | `/system/state` 9.98 → 10.01・`/scan` 10.03 → 10.03・`/map` 0.50 → 0.50・`/safety/limiter_status` 20.02 → 20.04・`/odometry/filtered` 11.3 → 10.6 |
+| dg の負荷 | 1 コアの 6〜12 %・約 60 MiB |
+
+1. **前を測ったときは ss のデモ（`ss_locator.demo2`。CPU 2 コア強）も動いていて load 37、後は止まっていて load 7〜8。**条件がそろっていないので、`/odometry/filtered` の 6 % の差を dg のせいとは言えない（EKF の出力は esp32 の受信に引きずられて揺れる）。走らせる R3 で、同じ条件で前と後を 3 分ずつ測り直す。`controller_server` の警告は数えていない（th の launch の出力は端末にあり、読めない）。
+2. **th の `ESTOP` を「人が操作して走らせています」と出していた（直した）。**th は `mode: ESTOP`・`estop_ui`／`estop_hw` とも false・`estop_from_ui: false`・`speed_limit: stop`（重大フォルトで止めた）だった。dg はボタンの印だけを非常停止と見ており、`ESTOP` の間は `prev_mode`（`MANUAL`）で場面を決めていた。`estop_from_ui` を読み、ボタン起因なら「非常停止中」、それ以外は「安全のため止まっています」にした（[DetailedDesign.md](DetailedDesign.md) §4 の 2・3）。
+3. **8092 が別の dg（偽の情報源）に使われていると `dg_robot` は起きずに再起動を繰り返す。**繋ぐ前に偽の情報源を止める。

@@ -7,7 +7,7 @@
 
 ## 1. 今どこにいるか
 
-**最終同期: 2026-12-09**（実機との接続の設計 `DG-D15` と、`WP-REAL-01`〜`07` の実装）。
+**最終同期: 2026-12-10**（th の実機に R2〔止めたまま〕で繋いだ）。
 
 | | 状態 |
 | --- | --- |
@@ -54,7 +54,7 @@ th-system [ImplementationPlan.md](../../../th-system/docs/plan/ImplementationPla
 | `WP-REAL-06` | fk のお立会の流れ（`fk_witness.py`。GET だけ） | 読み取りは**自動試験あり**。接続は**未検証**（fk 了承済み。設定 `witness_url` で入れる） |
 | `WP-REAL-07` | 偽の情報源を §2 の新しい区分に合わせる（表示が実機と同じ形を受けるように） | **自動試験あり**（偽の情報源が `effect_goal`・`route`・`screens`・`camera_pose` を出す） |
 | `WP-WIT-01` | お立会の流れの場面（th の試験のモード・fk のお立会の流れ・人がカメラで見る）を場面の決め方に足す。文言はデザイン仕様書 §2.1 の後半の表（案） | **自動試験あり**（2026-12-09。`tests/test_scene.py`・`test_hub_fake.py`）。偽の情報源に実演の筋書き（`--scenario witness`。盤へ → 盤の前 → fk のお立会の流れ → 人がカメラで見る → 待機場所へ）を足した。盤は th の盤の並びで「盤 N」と呼ぶ。2026-12-09 デザイン 6269f58 に合わせ、お立会の流れを 4 つに言い分け・試験準備のやり直し・人が腕を動かす・区切り（`stage`）を足した。筋書きは spec §1.1 の実演の流れの順 |
-| `WP-WIT-02` | th の実機の PC で繋ぐ（R2。機体は無い。th_robot の ROS 2 を読むだけ）・負荷を測る | **th の sim で確認済み**（2026-12-10。domain 80。[-real](detailed/DetailedDesign-real.md) §13）: 当日の流れ（盤 1 へ → 盤の前 → 待機場所へ）が `/stage` に出た。dg は 1 コアの 6〜8%。th を起こし直した直後に前のモードが出る件は直した。**実機（R2・R3）は機体が戻ってから**。盤の前で人が hve を動かすところ・お立会の測定は th の sim に無いので、偽の筋書き（`--scenario witness`）でだけ確かめてある |
+| `WP-WIT-02` | th の実機の PC で繋ぐ（R2。機体は無い。th_robot の ROS 2 を読むだけ）・負荷を測る | **th の sim で確認済み**（2026-12-10。domain 80。[-real](detailed/DetailedDesign-real.md) §13）: 当日の流れ（盤 1 へ → 盤の前 → 待機場所へ）が `/stage` に出た。dg は 1 コアの 6〜8%。th を起こし直した直後に前のモードが出る件は直した。**R2（実機・止めたまま）は 2026-12-10 に通した**（[-real](detailed/DetailedDesign-real.md) §14。地図・位置・ピン・状態が出た。読むだけを `ros2 node info` で確認。dg は 1 コアの 6〜12 %。th の ESTOP を「人が操作して走らせています」と出していたのを直した）。**R3（走らせる）はこれから**。盤の前で人が hve を動かすところ・お立会の測定は th の sim に無いので、偽の筋書き（`--scenario witness`）でだけ確かめてある |
 | `WP-REAL-08` | 繋ぐ順番 R1〜R5 と負荷の測定（[-real](detailed/DetailedDesign-real.md) §7・§8） | **R1 は途中まで**（2026-12-09。5 つの相手から届く・場面と面・読むだけを sim で確認。sim の ss が配置図を作れず GOAL 以降は未確認。[-real](detailed/DetailedDesign-real.md) §12） |
 
 ## 6. 次にやること
@@ -66,7 +66,7 @@ th-system [ImplementationPlan.md](../../../th-system/docs/plan/ImplementationPla
 | 2a | **th-system へ申し送り**: 試験の「盤へ」（`PANEL_NAV`）で選んだピンの ID を、状態として外に出してほしい（いまはサービスの要求で受けるだけ。dg は `/plan` の終点から推し量っている。spec `DG-O16`） | **済み**（th main `c6a7f7ed`。`/onsite/panel_goal`）。dg は読む形を作った（`b094acb` ほか）。実物は R2・R3 で確かめる |
 | 2b | **fk-system へ申し送り**: dg がお立会の仮の流れの `GET /api/witness` を 0.5 s ごとに読んでよいか（`DG-O22`）。`AutoState.goal_*`（案）を入れる予定があるか。腕の角度を外に出す予定があるか（`DG-O24`） | **返事あり**（2026-12-09。witness の GET は可。goal・腕の角度を出す計画は無い。[-real](detailed/DetailedDesign-real.md) §11） |
 | 3 | **ユーザーに確かめる**: [Spec-open.md](spec/Spec-open.md) の `DG-O1`（原則）・`DG-O3`（言い方）・`DG-O6`（見せない情報）。とくに場面の文言は観客・お客様の前に出るので、実物の言い回しを決めてもらう | 未着手 |
-| 4 | 実機で th と同じ PC の CPU を測る（dg を起こす前と後で th の認識・計画の周期が落ちないか。spec `DG-P2`） | 未着手 |
+| 4 | 実機で th と同じ PC の CPU を測る（dg を起こす前と後で th の認識・計画の周期が落ちないか。spec `DG-P2`） | **R2 で 30 s ずつ測った**（[-real](detailed/DetailedDesign-real.md) §14。周期はほぼ同じだが、前後で ss のデモの有無が違い条件がそろっていない）。R3 で同じ条件で 3 分ずつ測り直す |
 | 5 | お立会試験中の測定（盤前で「測定」1 点）の場面。いまの場面の表は自律測定の段（fk `AutoState.phase`）に寄っている。お立会の測定で fk が何を出すかを fk の文書で確かめ、場面を足す | 未着手 |
 | 6 | 発表会の前のリハーサル用に、偽の情報源の筋書きの速さ・止め所を変えられるようにする（spec `DG-O4` の答え次第） | 未着手 |
 | 7 | **実演発表ビューをデザイン仕様書 §3 に合わせて作り直す**（ソフトウェア担当。プログラム仕様書 §4.2）。見た目はデザイン担当がモックアップ [spec/mockup/stage.html](spec/mockup/stage.html) で詰め、決まってから `/stage` を作り直す。開いている画面の知り方（`DG-O12`）・カメラの向きの読み取り（`DG-O15`。hve への申し送りを #2 にまとめる）・th の行き先（`DG-O16`）が先に要る | **2026-12-09 第 2 案（`DG-D17`）で作り直した**（`dg_ws/web/stage.html`。モックアップ `stage2.html` の写しを `/ws` で動かす。偽の実演の筋書きで、区切りの入れ替わり・工程のカード・札をブラウザで確かめた）。作れない見た目は `DG-O28` でデザインへ返し、答え（79c3ff7）を写した。実機の値（th の地図・hve の映像）ではまだ見ていない |
