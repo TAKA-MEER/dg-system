@@ -133,6 +133,18 @@ def test_config_rejects_unknown(tmp_path):
     assert config.load(None, sources=["fake"])["sources"] == ["fake"]
 
 
+def test_config_lift_url_from_env(tmp_path, monkeypatch):
+    """昇降部の場所は start.sh がホストで引いて環境変数で渡す（設定ファイルの空を上書きする）。"""
+    p = tmp_path / "c.json"
+    p.write_text('{"hve_lift_url": ""}', encoding="utf-8")
+    monkeypatch.delenv("DG_HVE_LIFT_URL", raising=False)
+    assert config.load(str(p))["hve_lift_url"] == ""
+    monkeypatch.setenv("DG_HVE_LIFT_URL", "ws://192.168.5.142/ws/module")
+    assert config.load(str(p))["hve_lift_url"] == "ws://192.168.5.142/ws/module"
+    monkeypatch.setenv("DG_HVE_LIFT_URL", "")
+    assert config.load(str(p))["hve_lift_url"] == ""
+
+
 def test_conv_transform_yaw():
     import math
     q = NS(x=0.0, y=0.0, z=math.sin(0.25), w=math.cos(0.25))  # yaw 0.5 rad

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Dict, Optional
 
 DEFAULTS: Dict[str, Any] = {
@@ -34,6 +35,10 @@ def load(path: Optional[str] = None, **overrides: Any) -> Dict[str, Any]:
     if path:
         with open(path, encoding="utf-8") as f:
             cfg.update(json.load(f))
+    # 昇降部の場所は DHCP で変わるので設定ファイルに書かない。start.sh がホストで hve-lift.local を引いて渡す
+    # （コンテナの中では .local を引けない。-real §1.1・fk 1ca1217 と同じ考え）
+    if os.environ.get("DG_HVE_LIFT_URL"):
+        cfg["hve_lift_url"] = os.environ["DG_HVE_LIFT_URL"]
     cfg.update({k: v for k, v in overrides.items() if v is not None})
     unknown = set(cfg) - set(DEFAULTS)
     if unknown:

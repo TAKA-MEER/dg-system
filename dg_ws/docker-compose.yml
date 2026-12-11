@@ -13,6 +13,8 @@ services:
       # th_robot と /dev/shm を共有できないので UDP だけにする（fk-system CLAUDE.md の記録。th の fastdds_udp.xml）
       - FASTRTPS_DEFAULT_PROFILES_FILE=/root/th_msgs_ref/fastdds_udp.xml
       - DG_CONFIG=config/dg.json
+      # 昇降部の WS。start.sh real がホストで hve-lift.local を引いて入れる（空なら繋がない）
+      - DG_HVE_LIFT_URL=${DG_HVE_LIFT_URL:-}
     volumes:
       - .:/root/dg_ws
       - ../../th-system/th_ws/src/th_system_msgs:/root/msgs_src/th_system_msgs:ro

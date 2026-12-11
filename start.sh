@@ -62,6 +62,16 @@ case "$MODE" in
     cd "$WS" && exec "$PY" -m dg "${args[@]}" "$@"
     ;;
   real)
+    # 昇降部の場所をこの PC で引く（コンテナの中では .local を引けない）。DG_HVE_LIFT_URL を与えればそれを使う
+    if [ -z "$DG_HVE_LIFT_URL" ]; then
+      lift_ip="$(getent ahostsv4 hve-lift.local 2>/dev/null | awk 'NR==1{print $1}')"
+      if [ -n "$lift_ip" ]; then
+        export DG_HVE_LIFT_URL="ws://$lift_ip/ws/module"
+        echo "昇降部 hve-lift.local → $lift_ip"
+      else
+        echo "昇降部 hve-lift.local の名前を引けない（電源・無線を確かめて起こし直す）。昇降部・カメラは繋がないまま起こす" >&2
+      fi
+    fi
     cd "$WS" && docker compose up -d --build
     echo "dg_robot を起こした。初回は型のビルドで数分かかる（./start.sh logs で様子を見る）"
     show_urls
