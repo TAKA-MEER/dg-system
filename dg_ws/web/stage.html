@@ -249,7 +249,13 @@ const C = { blue: "#0785D5", blueL: "#91BDE8", blueP: "#D9EAF5", orange: "#FF823
 const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 
 /* ───────── 舞台を窓に合わせる ───────── */
-function fit() { $("stage").style.transform = `scale(${Math.min(innerWidth / 1920, innerHeight / 1080)})`; }
+// 舞台が窓より大きいと格子の中央寄せが効かず、左上に置いてから縮めるのでずれる（720p の機器で見つけた。2026-12-12）。
+// 舞台の中心を窓の中心に置いてから縮める
+function fit() {
+  const st = $("stage");
+  st.style.position = "absolute"; st.style.left = "50%"; st.style.top = "50%";
+  st.style.transform = `translate(-50%, -50%) scale(${Math.min(innerWidth / 1920, innerHeight / 1080)})`;
+}
 addEventListener("resize", fit); fit();
 
 /* ───────── いまの様子（/ws の値で書き換える。apply()） ───────── */
