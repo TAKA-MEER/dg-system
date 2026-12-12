@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from typing import Any, Dict, Optional
 
 log = logging.getLogger("dg.hve_cam")
@@ -38,6 +39,44 @@ def parse_cam_state(msg: Dict[str, Any], prev_boot_id: Optional[str] = None) -> 
     }
 
 
+class HumanMotion:
+    """持ち主が無いのに向きが変わったら「人が画面で動かしている」とみなす（詳細設計 -real §2.4）。
+
+    hve の画面のスティック（`look`）は持ち主を立てないので、`owner_operator` だけでは人の操作が分からない。
+    モジュールが動かすときは持ち主が出るので、持ち主の無い動きは画面（人）だけ。
+    """
+
+    def __init__(self, hold_s: float = 2.0, pitch_eps: float = 0.2, yaw_eps: float = 0.5):
+        self.hold_s, self.pitch_eps, self.yaw_eps = hold_s, pitch_eps, yaw_eps
+        self._pitch: Optional[float] = None
+        self._yaw: Optional[float] = None
+        self._moved_at: Optional[float] = None
+
+    def apply(self, msg: Dict[str, Any], pose: Dict[str, Any], now: float) -> Dict[str, Any]:
+        pitch = msg.get("pitch_deg")
+        # 原点を探す間はヨーがひとりでに回るので、取り終えたときだけ数える
+        yaw = msg.get("yaw_deg") if msg.get("yaw_home") == "DONE" and msg.get("yaw_zeroed") else None
+        moved = (pitch is not None and self._pitch is not None and abs(pitch - self._pitch) > self.pitch_eps) \
+            or (yaw is not None and self._yaw is not None and abs(_wrap(yaw - self._yaw)) > self.yaw_eps)
+        # 比べる元は動いたと数えたとき・初めて・読めなくなったときだけ更新する（ゆっくり回しても積もって数える）
+        if moved or pitch is None or self._pitch is None:
+            self._pitch = pitch
+        if moved or yaw is None or self._yaw is None:
+            self._yaw = yaw
+        if pose.get("owner") is not None:  # 持ち主がいるならその言い分のまま
+            self._moved_at = None
+            return pose
+        if moved:
+            self._moved_at = now
+        if self._moved_at is not None and now - self._moved_at <= self.hold_s:
+            return dict(pose, owner="ui", operator="human")
+        return pose
+
+
+def _wrap(d: float) -> float:
+    return (d + 180.0) % 360.0 - 180.0
+
+
 class HveCamSource:
     """カメラモジュールの場所は `set_host()` で後から渡す（昇降部の modules から引く）。"""
 
@@ -47,6 +86,7 @@ class HveCamSource:
         self.retry_s = retry_s  # 上限を超えて閉じられたときに詰めて繋ぎ直さない（hve の頼み）
         self.timeout_s = timeout_s
         self._boot_id: Optional[str] = None
+        self._motion = HumanMotion()
         self._host_known = asyncio.Event()
         if host:
             self._host_known.set()
@@ -84,10 +124,12 @@ class HveCamSource:
             if msg.type != aiohttp.WSMsgType.TEXT:
                 return
             try:
-                pose = parse_cam_state(json.loads(msg.data), self._boot_id)
+                data = json.loads(msg.data)
+                pose = parse_cam_state(data, self._boot_id)
             except (ValueError, AttributeError):
                 continue
             if pose is not None:
+                pose = self._motion.apply(data, pose, time.monotonic())
                 if pose["boot_id"] != self._boot_id:
                     self._boot_id = pose["boot_id"]
                 self.hub.update("camera_pose", pose)

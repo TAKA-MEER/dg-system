@@ -237,3 +237,30 @@ def test_camera_stream_url_drops_ws_port():
     assert camera_stream_url("192.168.5.129") == "http://192.168.5.129:8080/stream"
     assert camera_stream_url("127.0.0.1:18000") == "http://127.0.0.1:8080/stream"
     assert camera_stream_url("") == ""
+
+
+def test_camera_motion_without_owner_is_human():
+    # hve の画面のスティック（look）は持ち主を立てない。持ち主の無い動きは人（詳細設計 -real §2.4）
+    from dg.sources.hve_cam import HumanMotion, parse_cam_state
+    m = HumanMotion(hold_s=2.0)
+
+    def st(pitch, yaw, owner=None, home="DONE"):
+        msg = {"t": "state", "pitch_deg": pitch, "yaw_deg": yaw, "yaw_zeroed": True, "yaw_home": home,
+               "owner": owner, "owner_operator": "auto" if owner else None}
+        return msg, parse_cam_state(msg)
+
+    assert m.apply(*st(0.0, 10.0), now=0.0)["operator"] is None          # 初めは比べる元が無い
+    assert m.apply(*st(0.0, 10.1), now=0.1)["operator"] is None          # 揺れは数えない
+    assert m.apply(*st(-3.0, 10.1), now=0.2)["operator"] == "human"      # ピッチが動いた
+    assert m.apply(*st(-3.0, 10.1), now=2.1)["operator"] == "human"      # 2 秒は残す
+    assert m.apply(*st(-3.0, 10.1), now=2.3)["operator"] is None
+    for i in range(1, 6):                                                 # ゆっくり回しても積もって数える
+        p = m.apply(*st(-3.0, 10.1 + 0.2 * i), now=3.0 + i * 0.1)
+    assert p["operator"] == "human"
+    assert m.apply(*st(-3.0, 179.9), now=10.0)["operator"] == "human"
+    assert m.apply(*st(-3.0, -179.9), now=13.0)["operator"] is None       # 180° をまたぐ 0.2° は動いていない
+    p = m.apply(*st(-9.0, -179.9, owner="module"), now=14.0)              # 持ち主がいればその言い分
+    assert p["operator"] == "auto" and p["owner"] == "module"
+    m2 = HumanMotion()
+    m2.apply(*st(0.0, 0.0, home="SEARCHING"), now=0.0)
+    assert m2.apply(*st(0.0, 30.0, home="SEARCHING"), now=0.1)["operator"] is None   # 原点探しの回転は人ではない

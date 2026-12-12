@@ -65,6 +65,7 @@ th-system [ImplementationPlan.md](../../../th-system/docs/plan/ImplementationPla
 | 2 | hve-system へ申し送り（昇降部・カメラモジュールへ `observe` で 1 本ずつ・映像の中継） | **了承**（2026-12-09。hve `703479f`。`DG-D14`） |
 | 2a | **th-system へ申し送り**: 試験の「盤へ」（`PANEL_NAV`）で選んだピンの ID を、状態として外に出してほしい（いまはサービスの要求で受けるだけ。dg は `/plan` の終点から推し量っている。spec `DG-O16`） | **済み**（th main `c6a7f7ed`。`/onsite/panel_goal`）。dg は読む形を作った（`b094acb` ほか）。実物は R2・R3 で確かめる |
 | 2b | **fk-system へ申し送り**: dg がお立会の仮の流れの `GET /api/witness` を 0.5 s ごとに読んでよいか（`DG-O22`）。`AutoState.goal_*`（案）を入れる予定があるか。腕の角度を外に出す予定があるか（`DG-O24`） | **返事あり**（2026-12-09。witness の GET は可。goal・腕の角度を出す計画は無い。[-real](detailed/DetailedDesign-real.md) §11） |
+| 2c | **hve-system へ申し送り**: カメラの画面のスティック（`look`）で人が動かしている間も、`/ws/module` の `state` の `owner`・`owner_operator` を `ui`・`human` にしてほしい（いまは `hold` だけが持ち主を立てる。dg は向きの変化から推し量っている。[-real](detailed/DetailedDesign-real.md) §2.4） | **未送付**（2026-12-12。ユーザーに渡す） |
 | 3 | **ユーザーに確かめる**: [Spec-open.md](spec/Spec-open.md) の `DG-O1`（原則）・`DG-O3`（言い方）・`DG-O6`（見せない情報）。とくに場面の文言は観客・お客様の前に出るので、実物の言い回しを決めてもらう | 未着手 |
 | 4 | 実機で th と同じ PC の CPU を測る（dg を起こす前と後で th の認識・計画の周期が落ちないか。spec `DG-P2`） | **R2 で 30 s ずつ測った**（[-real](detailed/DetailedDesign-real.md) §14。周期はほぼ同じだが、前後で ss のデモの有無が違い条件がそろっていない）。R3 で同じ条件で 3 分ずつ測り直す |
 | 5 | お立会試験中の測定（盤前で「測定」1 点）の場面。いまの場面の表は自律測定の段（fk `AutoState.phase`）に寄っている。お立会の測定で fk が何を出すかを fk の文書で確かめ、場面を足す | 未着手 |
