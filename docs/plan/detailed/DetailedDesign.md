@@ -114,7 +114,7 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 | 15a | fk のお立会の流れ（`witness.phase`）が `IDLE`・`DONE` 以外。段を 4 つに言い分ける: `CLEAR_SIDE` → `witness_prep`／`TURN_OUT`・`LIFT_UP`・`CHECK_DEPLOY`・`DEPLOY` → `witness_deploy`／`TURN_FRONT`・`MEASURE` → `witness_measure`／`TURN_BACK`・`CHECK_STOW`・`STOW`・`STOW_CONFIRM`・`TURN_HOME`・`LIFT_HOME` → `witness_stow`。知らない段は `witness_measure` | `witness_*` | {盤} を測る準備をしています／測定の腕を起こしています／{盤} を測定しています／測定の腕をしまっています |
 | 15a2 | th のモードが `PREP`（`RETURN` 以外。実演では試験準備のやり直しのときだけ。spec §1.1） | `remap` | 会場の地図を作り直しています |
 | 15b | th のモードが `PANEL_NAV`／`HOME_NAV`（`PREP` の `RETURN` も）／`SUMMON`／`MANUAL`・`TEACH_MANUAL`／`FOLLOW`・`TEACH_FOLLOW`／`REPLAY` | `panel_nav`／`home`／`summon`／`manual`／`follow`／`replay` | {盤} へ向かっています ほか |
-| 15b2 | お立会の流れの外で、昇降部が腕が出ている（`lift.arm_out`）と言っている（人が画面で腕を動かした。fk の腕の操作の持ち主は読めないので、腕の出入りで見る）。**ただし fk が格納の確かめのボタンを出している（`witness.show_stow_confirm`）間は出ていないとみなす**（格納位置のスイッチが無い間〔fk W-4〕、腕の制御器は人が確かめるまで `out` を「分からない」で送り、昇降部は「出ている」と同じに出す。ボタンは腕が止まっていて角度が格納位置のときだけ出る。2026-12-12 実機で見つけた） | `arm_manual` | 人が操作して測定しています |
+| 15b2 | お立会の流れの外で、昇降部が腕が出ている（`lift.arm_out`）と言っている（人が画面で腕を動かした。fk の腕の操作の持ち主は読めないので、腕の出入りで見る）。**ただし fk が格納の確かめのボタンを出している（`witness.show_stow_confirm`）間は出ていないとみなす**（格納位置のスイッチが無い間〔fk W-4〕、腕の制御器は人が確かめるまで `out` を「分からない」で送り、昇降部は「出ている」と同じに出す。ボタンは腕が止まっていて角度が格納位置のときだけ出る。2026-12-12 実機で見つけた） | `arm_manual` | 操作して測定しています |
 | 15c | カメラモジュールの持ち主が人（`operator == human`） | `camera_view` | カメラで盤の上を見ています |
 | 16 | 昇降機が動いている | `lift` | （上の表のまま） |
 | 16a | th のモードが `AT_PANEL` | `at_panel` | {盤} の前に着きました |

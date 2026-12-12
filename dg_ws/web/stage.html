@@ -910,7 +910,7 @@ function frame(now) {
   if (EL.feed.dataset.hidden !== "1" || EL.feed.getAnimations().length) drawFeed(now);
   if (EL.map.dataset.hidden !== "1" || EL.map.getAnimations().length || EL.map.offsetLeft > -600 && EL.map.offsetLeft < 1920) drawMap(now);
   renderTag(now); renderProc();
-  const who = S.owner === "ss" ? "画像認識が自動で動かしています" : S.owner === "fk" ? "測定機能が自動で動かしています" : S.owner === "human" ? "人が画面で動かしています" : "";
+  const who = S.owner === "ss" ? "画像認識が自動で動かしています" : S.owner === "fk" ? "測定機能が自動で動かしています" : S.owner === "human" ? "画面で動かしています" : "";
   if ($("who").textContent !== who) $("who").textContent = who;
   const d = new Date().toTimeString().slice(0, 8); $("clock").textContent = d; $("feedTime").textContent = d;
   requestAnimationFrame(frame);

@@ -154,7 +154,7 @@ def test_th_estop_mode_is_never_shown_as_moving():
 
 def test_arm_out_outside_witness_is_human_measuring():
     st = {"robot": {"mode": "AT_PANEL", "state": "NONE"}, "lift": {"arm_out": True, "operator": "human"}}
-    assert decide(st, LIVE, GOAL1)["title"] == "人が操作して測定しています"
+    assert decide(st, LIVE, GOAL1)["title"] == "操作して測定しています"
     st["witness"] = {"phase": "IDLE", "show_stow_confirm": True}   # 格納位置で人の確かめ待ち（fk W-4）は出ていない
     assert decide(st, LIVE, GOAL1)["key"] == "at_panel"
     st["witness"] = {"phase": "DEPLOY"}   # 測定機能が動かしているならそちら
