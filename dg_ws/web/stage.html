@@ -573,7 +573,7 @@ function buildTag(name) {
       <div><div class="k">上下の向き</div><div class="v"><span class="odo" id="tB"></span><small class="deg">°</small></div></div></div><div class="note" id="tNote"></div>`;
     odoA = makeOdo($("tA"), 3, { sign: true }); odoB = makeOdo($("tB"), 2, { sign: true });
   } else {
-    b.innerHTML = `<div class="row"><div><div class="k">測定のアーム</div><div class="v"><b id="tArm"></b></div></div></div>`;   // 腕は「起きている／たたんである」しか分からない（角度・押し出しは出さない）
+    b.innerHTML = `<div class="row"><div><div class="k">測定のアーム</div><div class="v"><b id="tArm"></b></div></div></div>`;   // アームは「展開／格納」しか分からない（2026-12-12 ユーザー決定の言い方）（角度・押し出しは出さない）
     odoA = null; odoB = null;
   }
 }
@@ -610,7 +610,7 @@ function renderTag(t) {
   } else if (name === "camera") {
     odoA && odoA(J.yaw); odoB && odoB(J.pitch);
     const n = $("tNote"); if (n) n.textContent = !D.camOk ? "接続待ち" : S.searching ? "吊り金具を探しています" : S.calc ? "配置を計算しています" : "";   // 見つけた金具の数は分からないので出さない
-  } else if (name === "arm") { const a = $("tArm"), w = JT.arm > 45 ? "起きている" : "たたんである"; if (a && a.textContent !== w) a.textContent = w; }
+  } else if (name === "arm") { const a = $("tArm"), w = JT.arm > 45 ? "展開" : "格納"; if (a && a.textContent !== w) a.textContent = w; }
 }
 
 /* ───────── 転がる数字（第 1 案と同じ） ───────── */
