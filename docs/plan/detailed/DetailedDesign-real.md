@@ -305,7 +305,7 @@ th のユーザーが実機の bringup（`lidar_source:=network`・`use_stub:=fa
 
 1. **前を測ったときは ss のデモ（`ss_locator.demo2`。CPU 2 コア強）も動いていて load 37、後は止まっていて load 7〜8。**条件がそろっていないので、`/odometry/filtered` の 6 % の差を dg のせいとは言えない（EKF の出力は esp32 の受信に引きずられて揺れる）。走らせる R3 で、同じ条件で前と後を 3 分ずつ測り直す。`controller_server` の警告は数えていない（th の launch の出力は端末にあり、読めない）。
 2. **th の `ESTOP` を「人が操作して走らせています」と出していた（直した）。**th は `mode: ESTOP`・`estop_ui`／`estop_hw` とも false・`estop_from_ui: false`・`speed_limit: stop`（重大フォルトで止めた）だった。dg はボタンの印だけを非常停止と見ており、`ESTOP` の間は `prev_mode`（`MANUAL`）で場面を決めていた。`estop_from_ui` を読み、ボタン起因なら「非常停止中」、それ以外は「安全のため止まっています」にした（[DetailedDesign.md](DetailedDesign.md) §4 の 2・3）。
-3. **8092 が別の dg（偽の情報源）に使われていると `dg_robot` は起きずに再起動を繰り返す。**繋ぐ前に偽の情報源を止める。
+3. **8092 が別の dg（偽の情報源）に使われていると `dg_robot` は起きずに再起動を繰り返す。**繋ぐ前に偽の情報源を止める（`./start.sh real` は使っている側を示し、止めて上書きするか聞く。`-f` で聞かずに止める。2026-12-12）。
 
 ## 15. hve・fk に繋ぐ（2026-12-11）
 
