@@ -140,6 +140,8 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 - **文の表は `scene.py` の `VOICES`**。`{panel}` を含む文は 1〜`VOICE_PANELS`（10）番ごとに `<key>_<N>`、番号が分からない・多すぎるときは `<key>_x`（「盤」と言う）。昇降機を人が動かすのは `lift_up`／`lift_down`。`voice_clips()` が作る音の全部（106 個）を返す。
 - 場面の音の名前は `decide()` の `voice`、出来事の音の名前は `narrator.py` が `event.voice` に付ける。準備中（`offline`）は言わない。
 - **音を作る**: `dg_ws/scripts/gen_voice.py`（VOICEVOX Nemo Engine `http://127.0.0.1:50121`・話者 10004・話速 1.15・抑揚 0.8。th と同じ）。`web/voice/<名前>.mp3`（96 kbps）に書き、作ったときの文を `web/voice/texts.json` に残して、文が変わった音だけ作り直す。
+  読み違いは `gen_voice.py` の `READINGS` でエンジンの利用者辞書に入れて直す（「天面」→テンメン）。
+  エンジンは th の PC（Linux）の `~/Applications/voicevox_nemo_engine/engine/` に入れた（公式 GitHub `VOICEVOX/voicevox_nemo_engine` 0.26.0 の linux-cpu-x64。2026-12-12）。作るときだけ `nice -n 10 ./run --host 127.0.0.1 --port 50121` で起こし、済んだら止める（th の邪魔をしない。`DG-P2`）。
 - **配る**: `GET /voice/manifest.json` が作ってある音の `{名前: 文}` と割り込む音（`VOICE_URGENT`）を返す。`GET /voice/<名前>.mp3` は表にある名前だけ。どちらも `Cache-Control: no-cache`（ETag で確かめ、変わっていなければ 304。作り直した音はすぐ聞ける）。
 - **鳴らす**: `/stage` は開いたときに一覧の音を全部読み込んで復号しておき、`event.voice` で鳴らす。`history`（繋いだ直後の記録）は鳴らさない。ブラウザは人が 1 度触るまで音を出さないので、それまで右下のクレジットに「画面に触れると音が出ます」と添える（キオスクは Chrome の `--autoplay-policy=no-user-gesture-required` で外せる）。
 

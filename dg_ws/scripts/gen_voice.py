@@ -33,6 +33,10 @@ from dg.scene import voice_clips  # noqa: E402
 
 OUT = ROOT / "web" / "voice"
 SPEAKER = 10004
+# 読み違いを直す（エンジンの利用者辞書に入れる）。表記 → (読み〔カタカナ〕, アクセント核の位置)
+READINGS = {
+    "天面": ("テンメン", 0),  # 辞書のままだと「アマツラ」
+}
 TUNING = {"speedScale": 1.15, "intonationScale": 0.8, "volumeScale": 1.0,
           "prePhonemeLength": 0.05, "postPhonemeLength": 0.1}
 
@@ -50,6 +54,17 @@ def synth(host: str, text: str, speaker: int) -> bytes:
     q = json.loads(api(host, "/audio_query", {"text": text, "speaker": speaker}, method="POST"))
     q.update(TUNING)
     return api(host, "/synthesis", {"speaker": speaker}, json.dumps(q).encode(), method="POST")
+
+
+def register_readings(host: str) -> None:
+    have = {w["surface"]: w for w in json.loads(api(host, "/user_dict")).values()}
+    for surface, (yomi, accent) in READINGS.items():
+        w = have.get(surface) or have.get(surface.translate(str.maketrans(  # エンジンは全角で持つことがある
+            {chr(c): chr(c + 0xFEE0) for c in range(0x21, 0x7F)})))
+        if w and w.get("pronunciation") == yomi and w.get("accent_type") == accent:
+            continue
+        api(host, "/user_dict_word", {"surface": surface, "pronunciation": yomi, "accent_type": accent,
+                                      "word_type": "COMMON_NOUN"}, method="POST")
 
 
 def to_mp3(wav: bytes, dst: pathlib.Path) -> None:
@@ -89,6 +104,7 @@ def main() -> int:
         print(f"話者 {args.speaker} がいません。Nemo ではなく VOICEVOX 本体に繋いでいませんか", file=sys.stderr)
         return 1
 
+    register_readings(args.host)
     OUT.mkdir(parents=True, exist_ok=True)
     record_path = OUT / "texts.json"
     record = json.loads(record_path.read_text(encoding="utf-8")) if record_path.is_file() else {}
