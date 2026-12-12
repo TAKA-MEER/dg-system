@@ -72,7 +72,9 @@ wait_port_free() {
 # ポートを空ける。$1=keep_robot のときは dg_robot を止めない（実機の起こし直しはコンテナを作り直すので）
 free_port() {
   port_busy || return 0
-  if [ "$1" != keep_robot ] && [ "$(docker inspect -f '{{.State.Running}}' dg_robot 2>/dev/null)" = true ]; then
+  if [ "$(docker inspect -f '{{.State.Running}}' dg_robot 2>/dev/null)" = true ]; then
+    # 実機の起こし直しなら、使っているのは dg_robot 自身。compose が作り直すのでそのままでよい
+    [ "$1" = keep_robot ] && return 0
     confirm_stop "コンテナ dg_robot（実機の dg）"
     docker stop dg_robot >/dev/null
     wait_port_free && return 0
