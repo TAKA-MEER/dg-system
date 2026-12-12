@@ -120,6 +120,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 .chara { pointer-events: none; }
 .chara img { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; transition: transform .6s var(--ease) .5s; }
 .chara.mirror img { transform: scaleX(-1); }
+.chara img.set-auto { left: auto; right: 0; width: 117.35%; transform-origin: 57.39% 50%; }   /* 自動操作の絵は手が横へ出るぶん幅が広い（487/415）。体は手動と同じ大きさ・位置に置き、手だけ枠の外へ出す */
 .chara img { animation: charaFlip 1s steps(1, end) infinite; }
 .chara img.b { animation-delay: -.5s; }   /* 2 枚を半周ずらし、いつもどちらか 1 枚だけを出す */
 @keyframes charaFlip { 0% { visibility: visible; } 50% { visibility: hidden; } }
