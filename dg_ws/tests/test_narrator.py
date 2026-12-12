@@ -48,9 +48,9 @@ def test_found_done_skipped():
     assert texts(n.step(0, scene("x", "X"), s, FRESH)) == ["盤を 2 面見つけました"]
     assert n.step(1, scene("x", "X"), s, FRESH) == []
     s["results"] = [{"panel_id": "P001", "result": "DONE", "side": "front"}]
-    assert texts(n.step(2, scene("x", "X"), s, FRESH)) == ["盤 1 の測定が終わりました"]
+    assert texts(n.step(2, scene("x", "X"), s, FRESH)) == ["1番の盤の測定が終わりました"]
     s["results"].append({"panel_id": "P002", "result": "SKIPPED", "reason": "no_path", "side": "front"})
-    assert texts(n.step(3, scene("x", "X"), s, FRESH)) == ["盤 2 は今回は測れませんでした。通れる道が見つかりませんでした。"]
+    assert texts(n.step(3, scene("x", "X"), s, FRESH)) == ["2番の盤は今回は測れませんでした。通れる道が見つかりませんでした。"]
     assert n.step(4, scene("x", "X"), s, FRESH) == []
 
 

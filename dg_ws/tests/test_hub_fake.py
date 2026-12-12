@@ -40,11 +40,11 @@ def test_fake_scenario_scene_order():
 def test_fake_scenario_captions():
     _, _, captions = play()
     assert captions[0] == "待機中"
-    for must in ["配電盤を探しています", "盤を 3 面見つけました", "盤 1 へ向かっています", "盤 1 の測定が終わりました",
-                 "一時停止中", "盤 2 の測定が終わりました",
-                 "盤 3 は今回は測れませんでした。盤の前に立てる場所がありませんでした。", "測定が終わりました"]:
+    for must in ["配電盤を探しています", "盤を 3 面見つけました", "1番の盤へ向かっています", "1番の盤の測定が終わりました",
+                 "一時停止中", "2番の盤の測定が終わりました",
+                 "3番の盤は今回は測れませんでした。盤の前に立てる場所がありませんでした。", "測定が終わりました"]:
         assert must in captions, must
-    assert captions.index("盤 1 の測定が終わりました") < captions.index("盤 2 の測定が終わりました")
+    assert captions.index("1番の盤の測定が終わりました") < captions.index("2番の盤の測定が終わりました")
 
 
 def test_finish_detail_counts():
@@ -52,7 +52,7 @@ def test_finish_detail_counts():
     snap, _ = hub.tick()
     assert snap["scene"]["key"] == "finish"
     assert snap["scene"]["detail"] == "測った盤 2 面・測れなかった盤 1 面。"
-    assert [r["label"] for r in snap["results"]] == ["盤 1", "盤 2", "盤 3"]
+    assert [r["label"] for r in snap["results"]] == ["1番の盤", "2番の盤", "3番の盤"]
     assert snap["results"][2]["reason_text"] == "盤の前に立てる場所がありませんでした。"
 
 
@@ -141,15 +141,15 @@ def test_fake_witness_scenario():
     assert scenes == ["idle", "panel_nav", "at_panel", "lift", "camera_view", "lift", "at_panel",
                       "witness_prep", "witness_deploy", "witness_measure", "witness_stow",
                       "at_panel", "home", "idle"]
-    assert {"盤 2 へ向かっています", "盤 2 を測る準備をしています", "測定の腕を起こしています", "盤 2 を測定しています",
-            "測定の腕をしまっています", "昇降機を上げています"} <= titles
+    assert {"2番の盤へ向かっています", "2番の盤を測る準備をしています", "測定のアームを起こしています", "2番の盤を測定しています",
+            "測定のアームをしまっています", "昇降機を上げています"} <= titles
     assert faces == ["th", "hve", "th", "fk", "th"]
     # 区切り（デザイン §3.8）: 走行 → カメラ（人が昇降機・カメラ）→ 走行（盤の前）→ 測定 → 走行
     assert cuts == ["drive", "camera", "drive", "measure", "drive"]
-    # 測定の工程のカード（お立会の 5 段）: 最後は全部済み、盤 2 を 1 面測った
+    # 測定の工程のカード（お立会の 5 段）: 最後は全部済み、2番の盤を 1 面測った
     proc = snap["proc"]
     assert proc["flow"] == "witness" and proc["done"] == [0, 1, 2, 3, 4] and proc["count"] == 1
-    assert [p["label"] for p in snap["pins"] if p["kind"] == "PANEL"] == ["盤 1", "盤 2", "盤 3"]
+    assert [p["label"] for p in snap["pins"] if p["kind"] == "PANEL"] == ["1番の盤", "2番の盤", "3番の盤"]
 
 
 def test_quiet_scene_waits_after_human_operation_but_not_estop():

@@ -11,8 +11,8 @@ def st(**kw):
 
 
 def test_panel_label():
-    assert panel_label("P002") == "盤 2"
-    assert panel_label("P010") == "盤 10"
+    assert panel_label("P002") == "2番の盤"
+    assert panel_label("P010") == "10番の盤"
     assert panel_label("abc") == "abc"
     assert panel_label("") == "盤"
 
@@ -55,9 +55,9 @@ def test_stale_vision_is_ignored():
 
 def test_panel_named_in_title():
     sc = decide(st(measure={"phase": "GOAL", "panel_id": "P003"}), ALL)
-    assert sc["title"] == "盤 3 へ向かっています"
+    assert sc["title"] == "3番の盤へ向かっています"
     assert sc["panel"] == "P003"
-    assert decide(st(measure={"phase": "AT_PANEL", "panel_id": "P001"}), ALL)["title"] == "盤 1 を測定しています"
+    assert decide(st(measure={"phase": "AT_PANEL", "panel_id": "P001"}), ALL)["title"] == "1番の盤を測定しています"
 
 
 def test_recheck_wins_over_vision_step():
@@ -89,7 +89,7 @@ def test_skip_reason_text():
 # --- お立会試験を模した実演の流れ（デザイン §2.1 の後半。DG-D16） ---
 
 LIVE = {"th": True, "fk": True, "ss": True, "lift": True, "cam_state": True, "witness": True}
-GOAL1 = {"kind": "panel", "name": "盤 1", "panel_id": "pin-1"}
+GOAL1 = {"kind": "panel", "name": "1番の盤", "panel_id": "pin-1"}
 
 
 def test_th_test_modes():
@@ -98,9 +98,9 @@ def test_th_test_modes():
         sc = decide({"robot": {"mode": mode, "state": "NAV"}}, LIVE, GOAL1)
         assert sc["key"] == key, mode
     sc = decide({"robot": {"mode": "PANEL_NAV", "state": "NAV"}}, LIVE, GOAL1)
-    assert sc["title"] == "盤 1 へ向かっています" and sc["panel"] == "pin-1"
+    assert sc["title"] == "1番の盤へ向かっています" and sc["panel"] == "pin-1"
     sc = decide({"robot": {"mode": "AT_PANEL", "state": "NONE"}}, LIVE, GOAL1)
-    assert sc["title"] == "盤 1 の前に着きました"
+    assert sc["title"] == "1番の盤の前に着きました"
 
 
 def test_unknown_panel_name_has_no_gap():
@@ -111,11 +111,11 @@ def test_unknown_panel_name_has_no_gap():
 def test_witness_flow_is_measure_and_halt_is_halted():
     st = {"robot": {"mode": "AT_PANEL", "state": "WORKING"}, "witness": {"phase": "LIFT_UP"}}
     sc = decide(st, LIVE, GOAL1)
-    assert sc["key"] == "witness_deploy" and sc["title"] == "測定の腕を起こしています" and sc["panel"] is None
-    for ph, key, title in (("CLEAR_SIDE", "witness_prep", "盤 1 を測る準備をしています"),
-                           ("MEASURE", "witness_measure", "盤 1 を測定しています"),
-                           ("STOW_CONFIRM", "witness_stow", "測定の腕をしまっています"),
-                           ("SOMETHING_NEW", "witness_measure", "盤 1 を測定しています")):
+    assert sc["key"] == "witness_deploy" and sc["title"] == "測定のアームを起こしています" and sc["panel"] is None
+    for ph, key, title in (("CLEAR_SIDE", "witness_prep", "1番の盤を測る準備をしています"),
+                           ("MEASURE", "witness_measure", "1番の盤を測定しています"),
+                           ("STOW_CONFIRM", "witness_stow", "測定のアームをしまっています"),
+                           ("SOMETHING_NEW", "witness_measure", "1番の盤を測定しています")):
         st["witness"] = {"phase": ph}
         sc = decide(st, LIVE, GOAL1)
         assert (sc["key"], sc["title"]) == (key, title)

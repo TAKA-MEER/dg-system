@@ -155,6 +155,10 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 #stage.stopped .estop { opacity: 1; }
 #stage.stopped .title { color: var(--red); }
 
+/* ── 読み上げの音のクレジット（2026-12-12 ユーザー決定: 常に出す。VOICEVOX Nemo の利用条件。置き場所はデザインの答え待ち） ── */
+.credit { position: absolute; right: 14px; bottom: 8px; z-index: 6; font-size: 16px; color: var(--ink-3); pointer-events: none; }
+.credit .hint { margin-left: 12px; color: var(--ink-2); }
+
 /* ── モックアップだけの操作（本番には無い） ── */
 .mock { position: fixed; right: 12px; bottom: 12px; z-index: 30; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100vw - 24px);
   background: rgba(17,17,17,.9); border-radius: 10px; padding: 8px 10px; font: 13px var(--font); color: #d6d6d6; opacity: .3; transition: opacity .3s; }
@@ -229,6 +233,7 @@ body { background: #e9eef2; color: var(--ink); font-family: var(--font); overflo
 
   <div class="tag" id="tag"><div class="part" id="tagPart"></div><div class="body" id="tagBody"></div></div>
   <div class="estop"></div>
+  <div class="credit" id="credit">音声: VOICEVOX Nemo<span class="hint" id="voiceHint"></span></div>
 </div>
 </div>
 
@@ -539,7 +544,7 @@ function updateCamera(t, dtMs) {
 
 /* ───────── 引き出しの札（機体の列の外側に） ───────── */
 const tag = $("tag");
-const PARTS = { drive: "台車", lift: "昇降機", camera: "カメラ", arm: "腕と測定器" };
+const PARTS = { drive: "台車", lift: "昇降機", camera: "カメラ", arm: "アームと測定器" };
 function anchorOf(name) {
   if (!ready) return null;
   if (name === "drive") return new THREE.Vector3(0, .35, 0);
@@ -568,7 +573,7 @@ function buildTag(name) {
       <div><div class="k">上下の向き</div><div class="v"><span class="odo" id="tB"></span><small class="deg">°</small></div></div></div><div class="note" id="tNote"></div>`;
     odoA = makeOdo($("tA"), 3, { sign: true }); odoB = makeOdo($("tB"), 2, { sign: true });
   } else {
-    b.innerHTML = `<div class="row"><div><div class="k">測定の腕</div><div class="v"><b id="tArm"></b></div></div></div>`;   // 腕は「起きている／たたんである」しか分からない（角度・押し出しは出さない）
+    b.innerHTML = `<div class="row"><div><div class="k">測定のアーム</div><div class="v"><b id="tArm"></b></div></div></div>`;   // 腕は「起きている／たたんである」しか分からない（角度・押し出しは出さない）
     odoA = null; odoB = null;
   }
 }
@@ -910,13 +915,55 @@ function frame(now) {
   const d = new Date().toTimeString().slice(0, 8); $("clock").textContent = d; $("feedTime").textContent = d;
   requestAnimationFrame(frame);
 }
+/* ───────── 読み上げ（2026-12-12 ユーザー決定。音の名前は情報収集系が決め、文言を持たない: spec DG-P4） ─────────
+   開いたときに全部の音を 1 度だけ読み込み（通信を減らす）、字幕の出来事に付いた名前の音を鳴らす。
+   鳴っている途中に来たものは、最新の 1 つだけ鳴り終えてから言う。非常停止・安全の停止・接続切れは割り込む。
+   ブラウザは人が 1 度触るまで音を出さない（キオスクは --autoplay-policy=no-user-gesture-required で外せる）。 */
+const VOICE = { ctx: null, buf: new Map(), urgent: new Set(), cur: null, next: null };
+function voiceHint() {
+  const on = VOICE.ctx && VOICE.ctx.state === "running";
+  $("voiceHint").textContent = !VOICE.buf.size || on ? "" : "（画面に触れると音が出ます）";
+}
+async function voiceLoad() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  VOICE.ctx = new AC();
+  VOICE.ctx.onstatechange = voiceHint;
+  try {
+    const m = await (await fetch("/voice/manifest.json")).json();
+    VOICE.urgent = new Set(m.urgent || []);
+    await Promise.all(Object.keys(m.clips || {}).map(async (id) => {
+      try {
+        const r = await fetch(`/voice/${id}.mp3`);
+        if (r.ok) VOICE.buf.set(id, await VOICE.ctx.decodeAudioData(await r.arrayBuffer()));
+      } catch (e) { console.warn("voice", id, e); }
+    }));
+  } catch (e) { console.warn("voice manifest", e); }
+  voiceHint();
+}
+function voiceUnlock() { if (VOICE.ctx && VOICE.ctx.state !== "running") VOICE.ctx.resume().then(voiceHint, () => {}); }
+addEventListener("pointerdown", voiceUnlock); addEventListener("keydown", voiceUnlock);
+function voiceStart(id) {
+  const b = VOICE.buf.get(id); if (!b) return;
+  const src = VOICE.ctx.createBufferSource(); src.buffer = b; src.connect(VOICE.ctx.destination);
+  src.onended = () => { if (VOICE.cur !== src) return; VOICE.cur = null; const n = VOICE.next; VOICE.next = null; if (n) voiceStart(n); };
+  VOICE.cur = src; src.start();
+}
+function say(id) {
+  if (!id || !VOICE.ctx || VOICE.ctx.state !== "running" || !VOICE.buf.has(id)) return;
+  if (VOICE.cur && VOICE.urgent.has(id)) { const c = VOICE.cur; VOICE.cur = null; VOICE.next = null; try { c.stop(); } catch {} }
+  if (VOICE.cur) { VOICE.next = id; return; }   // 溜めるのは最新の 1 つだけ（古い場面は言わない）
+  voiceStart(id);
+}
+voiceLoad();
+
 buildTag("drive"); applyLayout(false);
-window.__dbg = { S, J, JT, R, D, camState };   // 確かめ用
+window.__dbg = { S, J, JT, R, D, camState, VOICE };   // 確かめ用
 document.fonts.ready.then(async () => {
   requestAnimationFrame(frame);
   DG.connect({
     onSnapshot: apply,
-    onEvent: (ev) => caption(ev.text, ev.time),
+    onEvent: (ev) => { caption(ev.text, ev.time); say(ev.voice); },
     onHistory: (evs) => evs.length && caption(evs[evs.length - 1].text, evs[evs.length - 1].time),
   });
   try { await loadRobot(); } catch (e) { console.error(e); $("loading").textContent = "機体の模型を読み込めませんでした"; }

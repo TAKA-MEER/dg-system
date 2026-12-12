@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
-# (key, 題, 説明)。題の {panel} は「盤 N」に置き換える。
+# (key, 題, 説明)。題の {panel} は「N番の盤」に置き換える（2026-12-12 ユーザー決定。読み上げと揃える）。
 SCENES: Dict[str, tuple] = {
     "offline": ("準備中", "ロボットとの接続を待っています。"),
     "estop": ("非常停止中", "非常停止ボタンで止めています。"),
@@ -20,9 +20,9 @@ SCENES: Dict[str, tuple] = {
     "survey": ("周りを調べています", "測る盤を見つけるため、周りを調べています。"),
     "select": ("測る盤を選んでいます", "見つけた盤の配置図から、測る盤を選びます。"),
     "lower": ("昇降機を下げています", "安全に走るため、昇降機をいちばん下まで下げます。"),
-    "goal": ("{panel} へ向かっています", "地図を作りながら、盤の前まで自分で走ります。"),
-    "recheck": ("{panel} の位置を確かめています", "盤の前でもう一度カメラで見て、位置を合わせます。"),
-    "measure": ("{panel} を測定しています", "測定器を盤の天面に垂直に押し当てます。"),
+    "goal": ("{panel}へ向かっています", "地図を作りながら、盤の前まで自分で走ります。"),
+    "recheck": ("{panel}の位置を確かめています", "盤の前でもう一度カメラで見て、位置を合わせます。"),
+    "measure": ("{panel}を測定しています", "測定器を盤の天面に垂直に押し当てます。"),
     "finish": ("測定が終わりました", "測った盤 {done} 面・測れなかった盤 {skipped} 面。"),
     "lift": ("昇降機を{verb}ています", "{label}"),
     "idle": ("待機中", "次の指示を待っています。"),
@@ -30,18 +30,18 @@ SCENES: Dict[str, tuple] = {
     "manual": ("人が操作して走らせています", "コントローラで、ロボットを動かしています。"),
     "follow": ("人について走っています", "前を歩く人を見分けて、後ろをついて走ります。"),
     "replay": ("覚えた道を走っています", "前に人が走らせた道を、自分でたどります。"),
-    "panel_nav": ("{panel} へ向かっています", "前日に作った地図をたよりに、盤の前まで自分で走ります。"),
-    "at_panel": ("{panel} の前に着きました", "盤の前で止まり、次の作業を待っています。"),
+    "panel_nav": ("{panel}へ向かっています", "前日に作った地図をたよりに、盤の前まで自分で走ります。"),
+    "at_panel": ("{panel}の前に着きました", "盤の前で止まり、次の作業を待っています。"),
     "home": ("待機場所へ戻っています", "決めておいた待機場所まで、自分で走ります。"),
     "summon": ("呼ばれた場所へ向かっています", "指定された場所まで、自分で走ります。"),
     "camera_view": ("カメラで盤の上を見ています", "人が画面でカメラを動かし、盤の上を確かめています。"),
-    "arm_manual": ("人が操作して測定しています", "人が画面で、昇降機と測定の腕を動かしています。"),
+    "arm_manual": ("人が操作して測定しています", "人が画面で、昇降機と測定のアームを動かしています。"),
     "remap": ("会場の地図を作り直しています", "地図が使えなくなったので、その場で会場の地図と盤の位置を覚え直します。"),
     # お立会の測定の流れ（fk の測定機能が腕を動かす）を 4 つに言い分ける（デザイン §2.1。案 DG-O25）
-    "witness_prep": ("{panel} を測る準備をしています", "腕を起こしても周りに当たらないか確かめます。"),
-    "witness_deploy": ("測定の腕を起こしています", "盤に当たらないよう横を向いて昇降機を上げ、腕を起こします。"),
-    "witness_measure": ("{panel} を測定しています", "盤の方へ向き直り、距離を測りながら測定器を天面に近づけます。"),
-    "witness_stow": ("測定の腕をしまっています", "横を向いて腕をたたみ、昇降機を下げます。"),
+    "witness_prep": ("{panel}を測る準備をしています", "アームを起こしても周りに当たらないか確かめます。"),
+    "witness_deploy": ("測定のアームを起こしています", "盤に当たらないよう横を向いて昇降機を上げ、アームを起こします。"),
+    "witness_measure": ("{panel}を測定しています", "盤の方へ向き直り、距離を測りながら測定器を天面に近づけます。"),
+    "witness_stow": ("測定のアームをしまっています", "横を向いてアームをたたみ、昇降機を下げます。"),
 }
 
 # th のモード → 場面（デザイン §2.1 の後半）。ESTOP・CARRY は前のモードで見る
@@ -85,12 +85,100 @@ SKIP_REASONS = {
 SKIP_REASON_DEFAULT = "条件がそろいませんでした。"
 
 
+def panel_name(n: int) -> str:
+    """盤の番号 → 「N番の盤」（2026-12-12 ユーザー決定。耳で聞き取れる呼び方に字幕も揃える）。"""
+    return f"{n}番の盤"
+
+
 def panel_label(panel_id: Optional[str]) -> str:
-    """`P002` → `盤 2`。数字が無ければそのまま。"""
+    """`P002` → `2番の盤`。数字が無ければそのまま。"""
     if not panel_id:
         return "盤"
-    m = re.search(r"(\d+)", panel_id)
-    return f"盤 {int(m.group(1))}" if m else str(panel_id)
+    n = panel_number(panel_id)
+    return panel_name(n) if n is not None else str(panel_id)
+
+
+def panel_number(text: Optional[str]) -> Optional[int]:
+    """`P002`・`2番の盤` → 2。数字が無ければ None。"""
+    m = re.search(r"(\d+)", text or "")
+    return int(m.group(1)) if m else None
+
+
+# --- 読み上げ（2026-12-12 ユーザー決定。DG-O5 を「出す」に。/stage で鳴らす。声は VOICEVOX Nemo） ---
+# 文は字幕と同じ時機に言う。耳で分かるよう、画面の題より少し言い足してある。
+# {panel} は「N番の盤」。番号ごとに 1〜VOICE_PANELS の音をまるごと作る（つなぎ合わせない）。
+# 番号が分からない・VOICE_PANELS を超えるときは「盤」で言う（`_x` の音）。
+VOICE_PANELS = 10
+VOICES: Dict[str, str] = {
+    "estop": "非常停止ボタンで止めました",
+    "halted": "安全のため、止まっています",
+    "paused": "人の操作で、一時停止しています",
+    "reentry": "止まったところから、作業に戻ります",
+    "raise": "カメラを持ち上げて、盤の上を見渡します",
+    "scan": "カメラを回して、配電盤を探しています",
+    "estimate": "見つけた盤の、位置と向きを計算しています",
+    "survey": "測る盤を探して、周りを調べています",
+    "select": "測る盤を選んでいます",
+    "lower": "安全に走るため、昇降機を下げます",
+    "goal": "地図を作りながら、{panel}へ向かいます",
+    "recheck": "盤の位置を、カメラで確かめ直します",
+    "measure": "測定器を、盤の天面に当てています",
+    "finish": "測定がすべて終わりました",
+    "lift_up": "昇降機を上げています",
+    "lift_down": "昇降機を下げています",
+    "idle": "次の指示を待っています",
+    "manual": "人がコントローラで動かしています",
+    "follow": "前を歩く人について走ります",
+    "replay": "覚えた道を、自分でたどります",
+    "panel_nav": "{panel}へ向かいます",
+    "at_panel": "{panel}の前に着きました",
+    "home": "待機場所へ戻ります",
+    "summon": "呼ばれた場所へ向かいます",
+    "camera_view": "人がカメラで、盤の上を確かめています",
+    "arm_manual": "人が画面で、測定のアームを動かしています",
+    "remap": "会場の地図を作り直します",
+    "witness_prep": "アームを起こしても当たらないか、確かめます",
+    "witness_deploy": "測定のアームを起こします",
+    "witness_measure": "{panel}を測っています",
+    "witness_stow": "測定のアームをしまいます",
+    # 場面以外の出来事（narrator.py）
+    "link_on": "ロボットとつながりました",
+    "link_off": "ロボットとの接続が切れました",
+    "found": "盤を{count}面見つけました",
+    "done": "{panel}の測定が終わりました",
+    "skipped": "{panel}は、今回は測れませんでした",
+}
+# 鳴っている途中でも割り込む音（ほかは鳴り終えてから、溜まったうち最新の 1 つだけ言う）
+VOICE_URGENT = ("estop", "halted", "link_off")
+
+
+def _voice_variant(key: str, n: Optional[int]) -> Optional[str]:
+    if key not in VOICES:
+        return None
+    if "{panel}" not in VOICES[key] and "{count}" not in VOICES[key]:
+        return key
+    if n is not None and 1 <= n <= VOICE_PANELS:
+        return f"{key}_{n}"
+    return f"{key}_x"
+
+
+def voice_id(key: str, panel_no: Optional[int] = None) -> Optional[str]:
+    """読み上げの音の名前（`goal_2`・`estop` …）。読み上げない出来事は None。"""
+    return _voice_variant(key, panel_no)
+
+
+def voice_clips() -> Dict[str, str]:
+    """作る音の全部（名前 → 読み上げる文）。scripts/gen_voice.py と /voice/manifest.json が使う。"""
+    out: Dict[str, str] = {}
+    for key, text in VOICES.items():
+        if "{panel}" in text or "{count}" in text:
+            for n in range(1, VOICE_PANELS + 1):
+                out[f"{key}_{n}"] = text.format(panel=panel_name(n), count=n)
+            # 番号が分からない・多すぎるとき
+            out[f"{key}_x"] = "盤を見つけました" if key == "found" else text.format(panel="盤", count="")
+        else:
+            out[key] = text
+    return out
 
 
 def skip_reason_text(reason: Optional[str]) -> str:
@@ -150,13 +238,13 @@ def decide(state: Dict[str, Any], fresh: Dict[str, bool], goal: Optional[Dict[st
         "label": lift.get("busy_label") or "",
     }
     title = title_t.format(**fmt)
-    if not name:  # 盤が分からないときは「盤へ向かっています」（間の空白を詰める）
-        title = title.replace("盤 ", "盤")
+    vkey = f"lift_{'up' if lift_dir == 'up' else 'down'}" if key == "lift" else key
     return {
         "key": key,
         "title": title,
         "detail": detail_t.format(**fmt),
         "panel": panel if key in PANEL_SCENES else None,
+        "voice": voice_id(vkey, panel_number(name)),
     }
 
 
@@ -229,8 +317,8 @@ def _decide_key(robot, phase: str, vision: Dict[str, Any], lift: Dict[str, Any],
 PROC_FLOWS = {
     # 自律測定の 7 段
     "auto": (("盤へ向かう", "位置を確かめる", "カメラを上げる", "盤を探す", "配置を計算する", "測定する", "昇降機を下げる"),
-             ("腕を起こす", "押し当てる", "戻す", "たたむ"), 5),
+             ("アームを起こす", "押し当てる", "戻す", "たたむ"), 5),
     # お立会試験を模した実演の 5 段（案。2026-12-09）。測定器の先端はまだ上下しないので「近づける」
     "witness": (("盤へ向かう", "盤の前に着く", "カメラで見る", "測定する", "待機場所へ戻る"),
-                ("腕を起こす", "近づける", "腕をしまう"), 3),
+                ("アームを起こす", "近づける", "アームをしまう"), 3),
 }

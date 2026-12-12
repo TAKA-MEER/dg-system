@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .scene import panel_label
+from .scene import panel_label, panel_name
 
 # ESTOP・CARRY の間は、その前のモードの行き先を引き継ぐ（th venue_navigator と同じ）
 PASS_THROUGH_MODES = ("ESTOP", "CARRY")
@@ -76,11 +76,11 @@ def _goal(name, x, y, yaw, kind, basis, panel_id=None) -> Dict[str, Any]:
 
 
 def pin_label(pins: Sequence[Dict[str, Any]], pin_id: str) -> Optional[str]:
-    """th の盤のピンを「盤 N」と呼ぶ（N は th の盤の並び〔/onsite/pins の順〕で 1 から。デザイン §2.1「盤は数字で呼ぶ」）。"""
+    """th の盤のピンを「N番の盤」と呼ぶ（N は th の盤の並び〔/onsite/pins の順〕で 1 から。デザイン §2.1「盤は数字で呼ぶ」）。"""
     panels = [p for p in pins if p.get("kind") == "PANEL"]
     for i, p in enumerate(panels, 1):
         if p.get("id") == pin_id:
-            return f"盤 {i}"
+            return panel_name(i)
     return None
 
 

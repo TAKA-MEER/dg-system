@@ -67,13 +67,13 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 ```
 
 ```json
-{"t":"event","id":42,"time":1764660001.0,"kind":"scene","text":"盤 2 へ向かっています"}
+{"t":"event","id":42,"time":1764660001.0,"kind":"scene","text":"2番の盤へ向かっています","voice":"goal_2"}
 ```
 
 | 種類 | いつ | 中身 |
 | --- | --- | --- |
 | `snapshot` | 繋いだ直後と、変わったとき（`broadcast_hz` で間引く）。変わらなくても `keepalive_s` ごと（鮮度の表示のため） | 上の形。区分は届いていなければ `null` |
-| `event` | 字幕を出すとき（§5） | `kind`（`scene`/`found`/`done`/`skipped`/`link`）・`text` |
+| `event` | 字幕を出すとき（§5） | `kind`（`scene`/`found`/`done`/`skipped`/`link`）・`text`・`voice`（読み上げの音の名前。§5.1。言わないものは `null`） |
 | `history` | 繋いだ直後に 1 回 | `events`（直近 `history_size` 件） |
 
 - **地図は `/ws` に載せない。**`map.version` が変わったら、表示が `GET /map.png?v=<version>` で取り直す（灰色の PNG。未知 205・空き 255・占有 0。上下を返して画像の上が地図の +y）。
@@ -133,7 +133,15 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 | 情報源が途切れた・戻った（th のみ） | 「ロボットとの接続が切れました」／「ロボットとつながりました」 | `link` |
 
 - **落ち着くまで出さない**: 場面は `scene_settle_s` 同じ値が続いて初めて字幕にする。同じ場面の題を `repeat_guard_s`（既定 10 s）以内に再び出さない。
-- 測れなかった理由（fk `PanelResult.reason`）の言い換え: `no_path` 通れる道が見つかりませんでした／`stand_blocked` 盤の前に立てる場所がありませんでした／`top_not_found` 天面が見つかりませんでした／それ以外 条件がそろいませんでした。
+- 測れなかった理由（fk `PanelResult.reason`）の言い換え（字幕だけ。声では言わない）: `no_path` 通れる道が見つかりませんでした／`stand_blocked` 盤の前に立てる場所がありませんでした／`top_not_found` 天面が見つかりませんでした／それ以外 条件がそろいませんでした。
+
+### 5.1 読み上げ（spec §4.5・`DG-D18`）
+
+- **文の表は `scene.py` の `VOICES`**。`{panel}` を含む文は 1〜`VOICE_PANELS`（10）番ごとに `<key>_<N>`、番号が分からない・多すぎるときは `<key>_x`（「盤」と言う）。昇降機を人が動かすのは `lift_up`／`lift_down`。`voice_clips()` が作る音の全部（106 個）を返す。
+- 場面の音の名前は `decide()` の `voice`、出来事の音の名前は `narrator.py` が `event.voice` に付ける。準備中（`offline`）は言わない。
+- **音を作る**: `dg_ws/scripts/gen_voice.py`（VOICEVOX Nemo Engine `http://127.0.0.1:50121`・話者 10004・話速 1.15・抑揚 0.8。th と同じ）。`web/voice/<名前>.mp3`（96 kbps）に書き、作ったときの文を `web/voice/texts.json` に残して、文が変わった音だけ作り直す。
+- **配る**: `GET /voice/manifest.json` が作ってある音の `{名前: 文}` と割り込む音（`VOICE_URGENT`）を返す。`GET /voice/<名前>.mp3` は表にある名前だけ。どちらも `Cache-Control: no-cache`（ETag で確かめ、変わっていなければ 304。作り直した音はすぐ聞ける）。
+- **鳴らす**: `/stage` は開いたときに一覧の音を全部読み込んで復号しておき、`event.voice` で鳴らす。`history`（繋いだ直後の記録）は鳴らさない。ブラウザは人が 1 度触るまで音を出さないので、それまで右下のクレジットに「画面に触れると音が出ます」と添える（キオスクは Chrome の `--autoplay-policy=no-user-gesture-required` で外せる）。
 
 ## 6. 表示（`dg_ws/web/`）
 

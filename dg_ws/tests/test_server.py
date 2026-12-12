@@ -33,8 +33,8 @@ async def test_ws_hello_then_stream(aiohttp_client):
         except asyncio.TimeoutError:
             break
     snaps = [m for m in got if m["t"] == "snapshot"]
-    assert snaps and snaps[-1]["scene"]["title"] == "盤 2 へ向かっています"
-    assert any(m["t"] == "event" and m["text"] == "盤 2 へ向かっています" for m in got)
+    assert snaps and snaps[-1]["scene"]["title"] == "2番の盤へ向かっています"
+    assert any(m["t"] == "event" and m["text"] == "2番の盤へ向かっています" for m in got)
     await ws.close()
 
 
