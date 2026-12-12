@@ -49,7 +49,14 @@ def make_app(hub: Hub, relay: Optional[MjpegRelay] = None) -> web.Application:
     app.router.add_get("/voice/manifest.json", voice_manifest_handler)
     app.router.add_get("/voice/{name}.mp3", voice_handler)
     app.router.add_static("/static/", WEB_DIR, show_index=False)
+    app.on_response_prepare.append(_static_no_cache)
     return app
+
+
+async def _static_no_cache(request: web.Request, response: web.StreamResponse) -> None:
+    # 絵・スクリプトを差し替えても、ブラウザが古いものを使い続けないようにする（毎回 ETag で確かめる）
+    if request.path.startswith("/static/") and "Cache-Control" not in response.headers:
+        response.headers["Cache-Control"] = "no-cache"
 
 
 def _page(name: str):

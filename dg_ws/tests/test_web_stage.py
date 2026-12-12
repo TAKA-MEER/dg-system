@@ -13,7 +13,7 @@ def test_stage_uses_no_outside_hosts():
     """字体・three.js・Draco を手元から読む（外の CDN に頼らない）。"""
     src = (WEB / "stage.html").read_text(encoding="utf-8")
     assert re.findall(r"https?://", src) == []
-    for p in re.findall(r'(?:src|href)="/static/([^"]+)"', src) + re.findall(r'"/static/(vendor/[^"]+\.js)"', src):
+    for p in re.findall(r'(?:src|href)="/static/([^"?]+)(?:\?[^"]*)?"', src) + re.findall(r'"/static/(vendor/[^"]+\.js)"', src):
         assert (WEB / p).exists(), p
     for p in ("vendor/three/addons/loaders/GLTFLoader.js", "vendor/three/addons/loaders/DRACOLoader.js",
               "vendor/three/addons/environments/RoomEnvironment.js", "vendor/three/addons/utils/BufferGeometryUtils.js",
