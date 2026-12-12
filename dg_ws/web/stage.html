@@ -836,7 +836,7 @@ function apply(s) {
   D.yawKnown = !!(cam && cam.known && cam.yaw_deg != null);
   if (D.yawKnown) JT.yaw = cam.yaw_deg;
   if (cam && cam.pitch_deg != null) JT.pitch = cam.pitch_deg;
-  const armOut = (wit && wit.arm_deployed) || (lift && lift.arm_out);
+  const armOut = (wit && wit.arm_deployed) || (lift && lift.arm_out && !(wit && wit.show_stow_confirm));   // 詳細設計 15b2
   JT.arm = armOut ? 90 : ARM0; JT.tip = 0;   // 測定器の先端はまだ上下しない
 
   S.owner = (cam && cam.operator === "human") || (lift && lift.operator === "human") ? "human"

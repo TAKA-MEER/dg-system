@@ -114,7 +114,7 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 | 15a | fk のお立会の流れ（`witness.phase`）が `IDLE`・`DONE` 以外。段を 4 つに言い分ける: `CLEAR_SIDE` → `witness_prep`／`TURN_OUT`・`LIFT_UP`・`CHECK_DEPLOY`・`DEPLOY` → `witness_deploy`／`TURN_FRONT`・`MEASURE` → `witness_measure`／`TURN_BACK`・`CHECK_STOW`・`STOW`・`STOW_CONFIRM`・`TURN_HOME`・`LIFT_HOME` → `witness_stow`。知らない段は `witness_measure` | `witness_*` | {盤} を測る準備をしています／測定の腕を起こしています／{盤} を測定しています／測定の腕をしまっています |
 | 15a2 | th のモードが `PREP`（`RETURN` 以外。実演では試験準備のやり直しのときだけ。spec §1.1） | `remap` | 会場の地図を作り直しています |
 | 15b | th のモードが `PANEL_NAV`／`HOME_NAV`（`PREP` の `RETURN` も）／`SUMMON`／`MANUAL`・`TEACH_MANUAL`／`FOLLOW`・`TEACH_FOLLOW`／`REPLAY` | `panel_nav`／`home`／`summon`／`manual`／`follow`／`replay` | {盤} へ向かっています ほか |
-| 15b2 | お立会の流れの外で、昇降部が腕が出ている（`lift.arm_out`）と言っている（人が画面で腕を動かした。fk の腕の操作の持ち主は読めないので、腕の出入りで見る） | `arm_manual` | 人が操作して測定しています |
+| 15b2 | お立会の流れの外で、昇降部が腕が出ている（`lift.arm_out`）と言っている（人が画面で腕を動かした。fk の腕の操作の持ち主は読めないので、腕の出入りで見る）。**ただし fk が格納の確かめのボタンを出している（`witness.show_stow_confirm`）間は出ていないとみなす**（格納位置のスイッチが無い間〔fk W-4〕、腕の制御器は人が確かめるまで `out` を「分からない」で送り、昇降部は「出ている」と同じに出す。ボタンは腕が止まっていて角度が格納位置のときだけ出る。2026-12-12 実機で見つけた） | `arm_manual` | 人が操作して測定しています |
 | 15c | カメラモジュールの持ち主が人（`operator == human`） | `camera_view` | カメラで盤の上を見ています |
 | 16 | 昇降機が動いている | `lift` | （上の表のまま） |
 | 16a | th のモードが `AT_PANEL` | `at_panel` | {盤} の前に着きました |
@@ -139,7 +139,7 @@ UTF-8 の JSON テキスト。1 フレーム 1 メッセージ、`t` で種類�
 
 | パス | 表示 | 要点 |
 | --- | --- | --- |
-| `/stage` | 実演発表ビュー第 2 案（デザイン §3.8・`DG-D17`） | **モックアップ `mockup/stage2.html` の写し**（2026-12-09）。見た目の部分（CSS・割り付け・3D・札・カード・背景）はそのまま、自動デモの筋書きを `/ws` の値で動かす `apply()` に替えた。区切り・寄り先・手動は `stage`、工程のカードは `proc`、題は `scene`、字幕は出来事。機体の可動部は受けた値へ寄せる: 昇降機は `lift.height_mm` を中段・上段に同じ割合で分ける（模型の伸びの範囲に収める）、カメラは `camera_pose` の `yaw_deg`（`known` のときだけ）・`pitch_deg`、腕は出ている（`witness.arm_deployed` か `lift.arm_out`）なら起こす、測定器の先端は 0。地図は th の地図（空き＝白・壁＝黒い点・分からない＝淡い地に塗り替える）、無ければピン・機体・経路を囲む範囲に格子だけ。盤の印は th の盤のピン（盤の前で止まる位置。と自律の配置図の盤）に輪を描く。LiDAR は走査線と扇だけで点は出さない（点群を読まない。`DG-O7`）。腕の札は「起きている／たたんである」の言葉だけ。映像は `/camera.mjpg` の上に照準・向きの目盛りを重ねる。**three.js 0.170・Draco・字体（BIZ UDPGothic・IBM Plex Sans。OFL）は `web/vendor/`・`web/fonts/` に置き、外の CDN を使わない**（会場でネットが無くても映る）。機体の模型 `stage2-robot.js` と案内のキャラクター `chara/` はモックアップの写し（同じかを試験で見る）。2026-12-09 デザイン 79c3ff7（`DG-O28` の答え）を写した |
+| `/stage` | 実演発表ビュー第 2 案（デザイン §3.8・`DG-D17`） | **モックアップ `mockup/stage2.html` の写し**（2026-12-09）。見た目の部分（CSS・割り付け・3D・札・カード・背景）はそのまま、自動デモの筋書きを `/ws` の値で動かす `apply()` に替えた。区切り・寄り先・手動は `stage`、工程のカードは `proc`、題は `scene`、字幕は出来事。機体の可動部は受けた値へ寄せる: 昇降機は `lift.height_mm` を中段・上段に同じ割合で分ける（模型の伸びの範囲に収める）、カメラは `camera_pose` の `yaw_deg`（`known` のときだけ）・`pitch_deg`、腕は出ている（`witness.arm_deployed` か、`witness.show_stow_confirm` でないときの `lift.arm_out`。15b2 と同じ）なら起こす、測定器の先端は 0。地図は th の地図（空き＝白・壁＝黒い点・分からない＝淡い地に塗り替える）、無ければピン・機体・経路を囲む範囲に格子だけ。盤の印は th の盤のピン（盤の前で止まる位置。と自律の配置図の盤）に輪を描く。LiDAR は走査線と扇だけで点は出さない（点群を読まない。`DG-O7`）。腕の札は「起きている／たたんである」の言葉だけ。映像は `/camera.mjpg` の上に照準・向きの目盛りを重ねる。**three.js 0.170・Draco・字体（BIZ UDPGothic・IBM Plex Sans。OFL）は `web/vendor/`・`web/fonts/` に置き、外の CDN を使わない**（会場でネットが無くても映る）。機体の模型 `stage2-robot.js` と案内のキャラクター `chara/` はモックアップの写し（同じかを試験で見る）。2026-12-09 デザイン 79c3ff7（`DG-O28` の答え）を写した |
 | `/guide` | お立会の説明ビュー（デザイン §4・プログラム §4.3） | 場面と説明文、盤ごとの結果の表、出来事の記録。地図は小さく。縦横どちらでも崩れない |
 | `/caption` | 字幕・実況テロップ（デザイン §5・プログラム §4.4） | 最新の字幕を下に大きく。`?bg=transparent` で背景を透かす（配信ソフトに重ねる）。`?lines=N` で残す行数 |
 

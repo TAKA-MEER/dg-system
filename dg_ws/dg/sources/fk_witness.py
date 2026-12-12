@@ -14,7 +14,7 @@ log = logging.getLogger("dg.fk_witness")
 # fk_auto/witness.py の WitnessView から、見せるのに使う欄だけ
 FIELDS = ("phase", "halt_reason", "gate_reason", "message", "result", "th_mode", "th_state",
           "lift_height_mm", "arm_state", "arm_stowed", "arm_deployed", "meas_ready", "skip_measure",
-          "lift_home_failed", "side", "meas_touched")
+          "lift_home_failed", "side", "meas_touched", "show_stow_confirm")
 
 
 def parse_witness(body: Any) -> Optional[Dict[str, Any]]:

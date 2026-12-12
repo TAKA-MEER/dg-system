@@ -209,8 +209,10 @@ def _decide_key(robot, phase: str, vision: Dict[str, Any], lift: Dict[str, Any],
     if mode in ("PANEL_NAV", "HOME_NAV", "SUMMON", "MANUAL", "TEACH_MANUAL", "FOLLOW", "TEACH_FOLLOW", "REPLAY") \
             or (mode == "PREP" and state == "RETURN"):
         return TH_MODE_SCENES.get(mode, "home")
-    # 測定機能の流れの外で腕が出ている＝人が画面で腕を動かした（hve の昇降部が知る腕の出入りだけで見る）
-    if lift.get("arm_out"):
+    # 測定機能の流れの外で腕が出ている＝人が画面で腕を動かした（hve の昇降部が知る腕の出入りで見る）。
+    # 格納位置のスイッチが無い間（fk W-4）は、人が確かめるまで昇降部は「出ている」と出す。fk が格納の確かめの
+    # ボタンを出している（腕が止まり、角度が格納位置）なら出ていない（詳細設計 §2 15b2）
+    if lift.get("arm_out") and not witness.get("show_stow_confirm"):
         return "arm_manual"
     # 盤の前・待機中に、人が画面でカメラを動かしている
     if camera.get("operator") == "human":

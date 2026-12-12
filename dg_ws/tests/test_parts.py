@@ -219,8 +219,9 @@ def test_parse_cam_state():
 
 def test_parse_witness():
     from dg.sources.fk_witness import parse_witness
-    w = parse_witness({"view": {"phase": "MEASURE", "arm_deployed": True, "extra": 1}, "defaults": {}})
+    w = parse_witness({"view": {"phase": "MEASURE", "arm_deployed": True, "extra": 1, "show_stow_confirm": True}, "defaults": {}})
     assert w["phase"] == "MEASURE" and w["arm_deployed"] is True and "extra" not in w and w["result"] is None
+    assert w["show_stow_confirm"] is True
     assert parse_witness({"nope": 1}) is None and parse_witness([1]) is None
 
 
